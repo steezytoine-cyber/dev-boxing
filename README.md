@@ -1,7 +1,7 @@
 # BOXING DEV
 
-Offline Unreal Engine prototype for a boxing game. The gym and both placeholders
-are generated when play starts. The practice partner stays in place.
+Offline Unreal Engine sparring drill. The gym and both fighters appear when play
+starts. You control the blue gloves. The red gloves throw one jab at a time.
 
 ## Run locally
 
@@ -15,15 +15,25 @@ Play in the editor. The startup level is empty until play starts.
 | Lean and return to neutral | Right stick | Arrow keys |
 | Jab | Cross | Space |
 
-Start with a jab from the spawn point, then step closer and jab again. A
-contact flashes the practice partner's torso. Move toward the corners to check
-the ring limits. Release each stick to check for drift. Use a paired physical
-DualSense to verify the controller mapping.
+## Slip and counter
+
+Start in range. Watch the red lead glove rise. On **SLIP**, push the right stick
+up or down to take your head off the line. On **COUNTER NOW**, release the stick
+and tap Cross. A green flash confirms the counter landed. Gold means an ordinary
+jab landed. A red flash on your fighter means the partner caught you.
+
+The partner starts a jab every 2.5 seconds while in range. A miss gives you
+0.65 seconds to start a single counter. Stepping away can beat the jab, but you
+still need to be close enough to land your reply. Step back in to resume.
+
+The standalone Mac game caps the frame rate at 30 FPS to reduce load during local practice.
 
 Unreal package extensions are assigned to Git LFS. Run `git lfs install` before
 adding binary assets.
 
 ## Verification
 
-The Intel Mac build and standalone gym startup were verified with Unreal
-Engine 5.5.4 and Xcode 16.4. Physical DualSense playtesting is pending.
+The Intel Mac build and headless Unreal test passed with Unreal Engine 5.5.4
+and Xcode 16.4. The test `BoxingDev.Sparring.JabAndCounter` checks timing and
+contact at simulated frame rates of 15, 30, 60 and 120 FPS. Visual feedback
+and physical DualSense timing still need a hands-on check for this drill.
