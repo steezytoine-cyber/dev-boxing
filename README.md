@@ -98,15 +98,18 @@ pulls back as the gap opens.
 ## Boxer art
 
 Both fighters use a continuous upper body from scalp to waist and wrists.
-The existing 24-bone rig drives the mesh. The gloves, waistband, pants and
-boots are separate. Skin, brow, hair and beard colors are painted into
+The existing 24-bone rig drives the body and anatomical legs. Each pair
+of shorts hangs from the waistband and follows the thighs. Blue wears
+compression half-tights underneath. The boot shafts flex with the shins
+while the soles follow the original toe pivots. Skin, brow, hair and beard colors are painted into
 the vertices. Facial expressions, fine textures and strand hair are still
 future work.
 
 Append `-BoxingPortrait` to the Mac tester command for a static art review
 with the drill and HUD paused. The camera starts at ringside, then moves
 to the blue and red fighters in turn. The gloves lower for the close-ups.
-Capture frames 16, 35, 55, 75 and 95 for the five views.
+The last view shows both fighters from waist to floor. Capture frames
+16, 35, 55, 75, 95 and 115 for the six views.
 
 The two [fighter meshes](Content/Boxers) are adapted from the MakeHuman
 Community's [HM08 base](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/3dobjs),
@@ -117,10 +120,13 @@ The source files credit Data Collection AB, Joel Palmius and Jonas Hauquier.
 Only the fitted mesh data is needed at runtime. No third-party character
 generator or network connection is required.
 
-The plain-text `.boxer` files start with the format tag, vertex and triangle
-counts, then four XYZ anchors for the head, shoulder, elbow and wrist.
-Each vertex stores a rest position in centimeters, head, arm and forearm
-weights and linear RGB bytes. The final rows contain zero-based triangle
+The plain-text `.boxer` files start with the BXR2 tag, vertex count,
+triangle count, upper-body vertex count and four XYZ anchors for the head,
+shoulder, elbow and wrist. Upper-body vertices store a rest position in
+centimeters, head, arm and forearm weights and linear RGB bytes. Leg rows
+contain a local cross-section offset, negative distance from the hip,
+side (0 for left, 1 for right), two reserved zeros and linear RGB bytes.
+The final rows contain zero-based triangle
 indices in Unreal winding order.
 
 ## Reading contact

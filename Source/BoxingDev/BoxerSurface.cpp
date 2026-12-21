@@ -10,7 +10,7 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
     const FString Path = FPaths::ProjectContentDir() / TEXT("Boxers") /
         (bRed ? TEXT("red.boxer") : TEXT("blue.boxer"));
     FString Data;
-    if (!FFileHelper::LoadFileToString(Data, *Path) || !Data.StartsWith(TEXT("BXR1 ")))
+    if (!FFileHelper::LoadFileToString(Data, *Path) || !Data.StartsWith(TEXT("BXR2 ")))
     {
         return false;
     }
@@ -46,7 +46,8 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
     };
     const int32 Count = int32(Number());
     const int32 Triangles = int32(Number());
-    if (!bValid || Count < 3 || Triangles < 1) return false;
+    UpperCount = int32(Number());
+    if (!bValid || UpperCount < 3 || UpperCount >= Count || Triangles < 1) return false;
     HeadCenter = Vector();
     Shoulder = Vector();
     Elbow = Vector();
@@ -133,7 +134,7 @@ void FBoxerSurface::Deform(UProceduralMeshComponent* Mesh, const FBoxerSkeleton&
         A.UpperDelta = Upper - A.Upper.RotateVector(U);
         A.LowerDelta = Lower - A.Lower.RotateVector(V);
     }
-    for (int32 I = 0; I < Points.Num(); ++I)
+    for (int32 I = 0; I < UpperCount; ++I)
     {
         const FPoint& P = Points[I];
         const FVector& V = P.Bind;
@@ -161,6 +162,31 @@ void FBoxerSurface::Deform(UProceduralMeshComponent* Mesh, const FBoxerSkeleton&
             Result = FMath::Lerp(Result,Arm,P.Arm);
         }
         Positions[I] = FMath::Lerp(Result,Skull,P.Head);
+    }
+    // The leg rows store the cross-section perpendicular to each bone and
+    // the distance from the hip. Smoothly rotate the kneecap into the shin.
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const int32 Offset = Side * B::SideStride;
+        const FVector Hip = Bones.Pose[B::ThighL+Offset].GetLocation();
+        const FVector Knee = Bones.Pose[B::CalfL+Offset].GetLocation();
+        const FVector Ankle = Bones.Pose[B::FootL+Offset].TransformPosition(FVector(0,0,8));
+        const FQuat Upper = FQuat::FindBetweenNormals(FVector::DownVector,(Knee-Hip).GetSafeNormal());
+        const FQuat Lower = FQuat::FindBetweenNormals(FVector::DownVector,(Ankle-Knee).GetSafeNormal());
+        for (int32 I = UpperCount; I < Points.Num(); ++I)
+        {
+            const FPoint& P = Points[I];
+            if (int32(P.Head) != Side) continue;
+            const double D = -P.Bind.Z;
+            const double T = FMath::SmoothStep(34.,52.,D);
+            const FVector Center = D < 43. ? FMath::Lerp(Hip,Knee,D/43.) :
+                FMath::Lerp(Knee,Ankle,(D-43.)/42.);
+            // Compress the part of the sock enclosed by the boot.
+            const double Tuck = FMath::SmoothStep(66.,72.,D);
+            const FVector Section = FMath::Lerp(FVector(P.Bind.X,P.Bind.Y,0),
+                FVector(P.Bind.X*.62,P.Bind.Y*.62,0),Tuck);
+            Positions[I] = Center + FQuat::Slerp(Upper,Lower,T).RotateVector(Section);
+        }
     }
     RebuildNormals();
     // Keep the vertex color material's emissive contribution low in the

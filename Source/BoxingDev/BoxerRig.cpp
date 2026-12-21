@@ -73,22 +73,17 @@ struct FContours
               {0, Depth, Width}, {.72f*Height, .7f*Depth, .7f*Width}, {Height, .05f, .05f}}, Center);
     }
 
-    // Bake shallow diagonal folds into the cut once. The normals then travel
-    // with the same joint frames as the cloth, including during stance swaps.
-    void Crease(double Size)
+    void Lace(const FVector& From, const FVector& To)
     {
-        for (FVector& Point : Points)
+        const int32 Start = Points.Num();
+        const FVector Axis = To-From;
+        const float H = float(Axis.Size());
+        const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector,Axis.GetSafeNormal());
+        Loft({{0,.16f,.16f}, {.22f,.235f,.235f}, {H,.19f,.19f}});
+        for (int32 I = Start; I < Points.Num(); ++I)
         {
-            const double Angle = FMath::Atan2(Point.Y, Point.X);
-            const double Pleat = FMath::Sin(5 * Angle + .19 * Point.Z)
-                + .55 * FMath::Sin(3 * Angle - .42 * Point.Z);
-            Point += Point.GetSafeNormal2D() * (Size * Pleat);
-        }
-        for (int32 I = Segments; I < Points.Num() - Segments; ++I)
-        {
-            const int32 Row = I - I % Segments;
-            const FVector Across = Points[Row + (I+1)%Segments] - Points[Row + (I+Segments-1)%Segments];
-            Normals[I] = FVector::CrossProduct(Across, Points[I+Segments] - Points[I-Segments]).GetSafeNormal();
+            Points[I] = From + Rotation.RotateVector(Points[I]);
+            Normals[I] = Rotation.RotateVector(Normals[I]);
         }
     }
 
@@ -108,45 +103,127 @@ struct FContours
     }
 };
 
-const FContours& Joggers()
+// Cut both halves from a common half-ellipse at the waistband. The inseam
+// stays at the midline until the fabric splits into the two leg openings.
+void FitShorts(UProceduralMeshComponent* Part, const FTransform& Pelvis, int32 Side,
+               const FVector& Hip, const FVector& Knee, bool bLong)
 {
-    static const FContours Fit = []
+    constexpr int32 Around = 40;
+    const double Sign = Side ? 1. : -1.;
+    const double Length = bLong ? 31. : 23.;
+    const double Rows[] = {-4., -2., 0., 2., 4., 6., 8., 10., 12., 14., 16.,
+        16.+(Length-16.)*.30, 16.+(Length-16.)*.61, Length-1.45, Length-.64, Length, Length+.12};
+    const FQuat Thigh = FQuat::FindBetweenNormals(FVector::DownVector,(Knee-Hip).GetSafeNormal());
+    const bool bCreate = Part->GetNumSections() == 0;
+    TArray<FVector> Pos, Norm;
+    TArray<int32> Indices[3];
+    Pos.Reserve(Around * UE_ARRAY_COUNT(Rows));
+    for (int32 Row = 0; Row < int32(UE_ARRAY_COUNT(Rows)); ++Row)
     {
-        FContours Cloth;
-        Cloth.Loft({{-5,7,7}, {1,11,10}, {7,12.1f,10.6f}, {12,12,10.3f},
-            {18,11.5f,9.8f}, {24,10.3f,9.1f}, {31,8.7f,8}, {36,7.2f,7.2f},
-            {39,6.7f,6.8f}, {43,6.9f,6.6f}, {47,6.4f,6.1f}, {51,7.2f,6.4f},
-            {56,7.7f,6.9f}, {60,7.2f,6.5f}, {66,5.8f,5.8f}, {70,5,5},
-            {73,4.8f,4.8f}, {77,4,4}});
-        Cloth.Crease(.24);
-        return Cloth;
-    }();
-    return Fit;
-}
-
-void FitCloth(UProceduralMeshComponent* Part, const FContours& Cut, const FVector& Start,
-              const FVector& Hinge, const FVector& End, double Upper, double Lower)
-{
-    const FVector A = (Hinge - Start) / Upper;
-    const FVector B = (End - Hinge) / Lower;
-    const FQuat Root = FRotationMatrix::MakeFromZY(A, FVector::RightVector).ToQuat();
-    const FQuat Tip = FQuat::FindBetweenNormals(A.GetSafeNormal(), B.GetSafeNormal()) * Root;
-    TArray<FVector> Points, Normals;
-    Points.Reserve(Cut.Points.Num());
-    Normals.Reserve(Cut.Points.Num());
-    for (int32 I = 0; I < Cut.Points.Num(); I += Segments)
-    {
-        const double D = Cut.Points[I].Z - Upper;
-        const double Blend = FMath::SmoothStep(-10., 10., D);
-        const FQuat Frame = FQuat::Slerp(Root, Tip, Blend);
-        const FVector Center = Hinge + (D < 0 ? A : B) * D;
-        for (int32 J = I; J < I + Segments; ++J)
+        const double D = Rows[Row];
+        const double Blend = FMath::SmoothStep(-1.,15.,D);
+        const double Gather = FMath::SmoothStep(-1.,4.,D);
+        for (int32 I = 0; I < Around; ++I)
         {
-            Points.Add(Center + Frame.RotateVector(FVector(Cut.Points[J].X, Cut.Points[J].Y, 0)));
-            Normals.Add(Frame.RotateVector(Cut.Normals[J]));
+            const double Angle = I*2.*UE_DOUBLE_PI/Around;
+            const double X = FMath::Cos(Angle), Y = FMath::Sin(Angle);
+            const double Outside = FMath::Max(0.,Y);
+            const double SideSlit = 2.35 * FMath::Pow(Outside,18.) * FMath::SmoothStep(16.,Length,D);
+            const double Pleat = (.34 * FMath::Sin(8.*Angle+.15*D) + .20 * FMath::Sin(13.*Angle-.22*D))
+                * FMath::SmoothStep(-3.,5.,D);
+            const FVector Top = Pelvis.TransformPosition(FVector(
+                1.+(10.7+Gather+Pleat)*X, Sign*(14.55+1.7*Gather+Pleat)*Outside, -D));
+            const double Depth = (bLong ? 11.5 : 10.65) + Pleat;
+            const double Width = (bLong ? 10.55 : 9.85) + Pleat;
+            const double Edge = Row == int32(UE_ARRAY_COUNT(Rows))-1 ? .938 : 1.;
+            const FVector Hem = Hip + (Knee-Hip)*((D-SideSlit)/43.)
+                + Thigh.RotateVector(FVector(1.1+Depth*X*Edge, Sign*(Width*Y*Edge-1.),0));
+            const double T = Y >= 0 ? Blend : FMath::SmoothStep(7.,15.,D);
+            Pos.Add(FMath::Lerp(Top,Hem,T));
+            if (bCreate && Row > 0)
+            {
+                const int32 A = (Row-1)*Around + I, B = (Row-1)*Around + (I+1)%Around;
+                const bool bTrim = Row == 15 || I == 8 || I == 11;
+                auto& Band = Indices[bTrim ? 1 : I == 9 || I == 10 ? 2 : 0];
+                if (Side == 0) Band.Append({A,A+Around,B,B,A+Around,B+Around});
+                else Band.Append({A,B,A+Around,B,B+Around,A+Around});
+            }
         }
     }
-    Part->UpdateMeshSection(0, Points, Normals, {}, {}, {});
+    Norm.Reserve(Pos.Num());
+    for (int32 I = 0; I < Pos.Num(); ++I)
+    {
+        const int32 Start = I-I%Around;
+        const FVector Across = Pos[Start+(I+1)%Around]-Pos[Start+(I+Around-1)%Around];
+        const FVector Along = Pos[I+Around < Pos.Num()? I+Around : I]-Pos[I<Around? I : I-Around];
+        Norm.Add((-Sign*FVector::CrossProduct(Across,Along)).GetSafeNormal());
+    }
+    for (int32 Section = 0; Section < 3; ++Section)
+    {
+        if (bCreate) Part->CreateMeshSection(Section,Pos,Indices[Section],Norm,{},{},{},false);
+        else Part->UpdateMeshSection(Section,Pos,Norm,{},{},{});
+    }
+}
+
+// The first ring matches the shoe's instep. Rotate the remaining rings
+// progressively towards the shin, including the lacing and both cuff bands.
+void FitBoot(UProceduralMeshComponent* Part, const FTransform& Foot, const FVector& Knee)
+{
+    static const FContours Shaft = []
+    {
+        FContours Shape;
+        Shape.Loft({{7.45f,8.55f,4.6f,1.7f}, {8.8f,7.13f,4.6f,.64f}, {10,6.3f,4.56f,-.04f},
+                    {12,5.64f,4.58f,-.33f}, {14.5f,5.32f,4.61f,-.53f},
+                    {17,5.44f,4.83f,-.8f}, {20,5.85f,5.2f,-1.21f}, {22,6.15f,5.42f,-1.45f},
+                    {23,6.32f,5.54f,-1.57f}, {23.5f,6.27f,5.48f,-1.58f}});
+        return Shape;
+    }();
+    static const FContours Trim = []
+    {
+        FContours Shape;
+        Shape.Loft({{22.42f,6.36f,5.62f,-1.51f}, {23.23f,6.44f,5.68f,-1.57f}});
+        Shape.Loft({{20.83f,6.12f,5.45f,-1.30f}, {21.21f,6.19f,5.52f,-1.36f}});
+        for (int32 J = 0; J < 5; ++J)
+        {
+            const double H = 10.4+J*1.88;
+            const double Tip = 4.76 + 1.34*FMath::Exp(-.58*J);
+            const double Next = 4.76 + 1.34*FMath::Exp(-.58*(J+1));
+            for (double Side : {-1.,1.})
+            {
+                Shape.Lace(FVector(Tip-.31,Side*1.92,H),FVector((Tip+Next)*.5+.14,0,H+.94));
+                Shape.Lace(FVector((Tip+Next)*.5+.14,0,H+.94),FVector(Next-.31,-Side*1.92,H+1.88));
+            }
+        }
+        return Shape;
+    }();
+    const FVector Pivot(0,0,8);
+    const FVector Axis = (Foot.InverseTransformPosition(Knee)-Pivot).GetSafeNormal();
+    const FQuat Bend = FQuat::FindBetweenNormals(FVector::UpVector,Axis);
+    Part->SetRelativeTransform(Foot);
+    TArray<FVector> Pos, Norm;
+    for (int32 Section = 0; Section < 2; ++Section)
+    {
+        const FContours& Cut = Section ? Trim : Shaft;
+        Pos.Reset(Cut.Points.Num());
+        Norm.Reset(Cut.Normals.Num());
+        double LastHeight = -1.;
+        FQuat Rotation = FQuat::Identity;
+        for (int32 I = 0; I < Cut.Points.Num(); ++I)
+        {
+            const FVector& V = Cut.Points[I];
+            if (V.Z != LastHeight)
+            {
+                LastHeight = V.Z;
+                Rotation = FQuat::Slerp(FQuat::Identity,Bend,FMath::SmoothStep(7.45,18.,V.Z));
+            }
+            Pos.Add(Pivot + Rotation.RotateVector(V-Pivot));
+            Norm.Add(Rotation.RotateVector(Cut.Normals[I]));
+        }
+        if (Section >= Part->GetNumSections())
+            Part->CreateMeshSection(Section,Pos,Cut.Indices,Norm,{},{},{},false);
+        else
+            Part->UpdateMeshSection(Section,Pos,Norm,{},{},{});
+    }
 }
 
 void Tint(UMaterialInstanceDynamic* Material, const FLinearColor& Color)
@@ -191,16 +268,20 @@ void UBoxerRig::Build()
         Parts.Add(Part);
     }
 
-    auto* Pants = Paint(FLinearColor(.029f, .038f, .058f));
+    auto* Pants = Paint(FLinearColor(.012f, .031f, .080f));
     // Give fabric and leather different highlights.
-    Pants->SetScalarParameterValue(TEXT("Roughness"), .89f);
+    Pants->SetScalarParameterValue(TEXT("Roughness"), .56f);
     Kit->SetScalarParameterValue(TEXT("Roughness"), .36f);
     Leather->SetScalarParameterValue(TEXT("Roughness"), .49f);
     Binding->SetScalarParameterValue(TEXT("Roughness"), .76f);
     FContours Shape;
-    Shape.Loft({{-9,8,13}, {-6,13,17,-2}, {0,14,18,-2}, {7,12,16,-1}});
+    // A flat fitted belt with narrow piping, leaving the rear silhouette
+    // to the draped panels rather than a rounded solid hip piece.
+    Shape.Loft({{1,12.9f,16.65f,1}, {3,13.2f,16.55f,1}, {7.8f,13.1f,15.75f,1}});
     Shape.Finish(Parts[Trunks], Pants);
-    Shape.Loft({{3,14,18,-1}, {4,14.4f,18.3f,-1}, {8,13,16}, {9,12.5f,15.8f}});
+    Shape.Loft({{1.7f,13.37f,16.9f,1}, {2.45f,13.45f,16.94f,1}});
+    Shape.Loft({{7.35f,13.39f,16.15f,1}, {8.1f,13.37f,16.05f,1}});
+    Shape.Loft({{2.6f,.7f,4.6f,14.11f}, {7.2f,.7f,4.6f,14.1f}});
     Shape.Finish(Parts[Trunks], Belt);
 
     BuildProfile(false);
@@ -223,25 +304,28 @@ void UBoxerRig::Build()
     {
         const int32 Offset = Side * SideStride;
         const float Sign = Side == 0 ? -1.f : 1.f;
-        Joggers().CreateSection(Parts[LeadThigh + Offset], Pants);
-        Shape.Loft({{26,5.8f,5.9f}, {29,5.7f,5.8f}, {36,5,4.7f}, {43,5.1f,4.7f}});
-        Shape.Finish(Parts[LeadShin + Offset], Leather);
-        Shape.Loft({{26,5.95f,6.05f}, {27.2f,6,6.05f}});
-        Shape.Loft({{28.5f,5.95f,6}, {29.1f,5.9f,5.9f}});
-        Shape.Finish(Parts[LeadShin + Offset], Ivory);
-        Shape.Loft({{1,13.2f,5.4f,4.4f}, {2.7f,13.4f,5.6f,4.5f}, {4,13.1f,5.5f,4.5f},
-                    {5.6f,11.9f,5.3f,3.7f}, {7,9,5.1f,2}, {10,6.5f,4.9f,.5f},
-                    {13,5.7f,4.8f}, {17,5.4f,4.9f}});
+        auto* Shorts = Parts[LeadThigh + Offset].Get();
+        Shorts->SetMaterial(0, Pants);
+        Shorts->SetMaterial(1, Ivory);
+        Shorts->SetMaterial(2, Kit);
+
+        Parts[LeadShin + Offset]->SetMaterial(0, Leather);
+        Parts[LeadShin + Offset]->SetMaterial(1, Ivory);
+        Shape.Loft({{.9f,13.38f,5.0f,4.7f}, {2.2f,13.45f,5.17f,4.65f}, {3.7f,13.15f,5.08f,4.6f},
+                    {4.85f,12.1f,4.89f,4.f}, {5.6f,10.95f,4.7f,3.36f}, {7.45f,8.55f,4.6f,1.7f}});
         Shape.Finish(Parts[LeadBoot + Offset], Leather);
-        Shape.Loft({{0,12.9f,5.4f,4.7f}, {1,13.5f,5.8f,4.5f}, {1.8f,13.4f,5.7f,4.5f}});
-        for (int32 I = 0; I < 3; ++I)
+        Shape.Loft({{0,12.95f,5.11f,4.75f}, {.42f,13.54f,5.3f,4.68f}, {1.36f,13.57f,5.31f,4.69f}});
+        for (double Edge : {-1.,1.})
         {
-            Shape.Loft({{2.2f,.62f,.36f,2}, {6.4f,.63f,.35f,-1}}, FVector(3+2*I,Sign*5.25,0));
+            for (int32 J = 0; J < 4; ++J)
+            {
+                const double X = 12.75-J*2.1;
+                Shape.Lace(FVector(X,Edge*2.04,6.06+J*.93),
+                           FVector(X-2.1,-Edge*2.04,6.99+J*.93));
+            }
         }
-        for (float Height : {7.f, 9.f, 11.f})
-        {
-            Shape.Oval(FVector(15.9 - Height * .97f, 0, Height), .84f, 3.4f, .34f);
-        }
+        Shape.Lace(FVector(3,Sign*5.03,2.2),FVector(.15,Sign*4.52,7.8));
+        Shape.Lace(FVector(5,Sign*5.09,2.2),FVector(2.15,Sign*4.61,7.8));
         Shape.Finish(Parts[LeadBoot + Offset], Ivory);
 
         Shape.Loft({{19,5.8f,5.8f}, {23,5.6f,5.6f}, {27,5,5}});
@@ -278,7 +362,7 @@ void UBoxerRig::SetRedCorner()
     BuildProfile(true);
     Tint(Kit, FLinearColor(.52f, .012f, .01f));
     Tint(CastChecked<UMaterialInstanceDynamic>(Parts[Trunks]->GetMaterial(0)),
-         FLinearColor(.068f, .056f, .052f));
+         FLinearColor(.145f, .012f, .019f));
 }
 
 void UBoxerRig::SetImpactColor(FLinearColor Color)
@@ -428,8 +512,8 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
         Bones.Set(B::CalfL + Limb, Segment(Knee, Ankle));
         Bones.Set(B::FootL + Limb, FTransform(Boot, Sole));
         Bones.Attach(B::BallL + Limb, FTransform(Toe));
-        FitCloth(Parts[LeadThigh + Offset], Joggers(), Socket, Knee, Ankle, 43, 42);
-        Fit(LeadShin + Offset, B::CalfL + Limb, (Ankle - Knee).Size(), 42);
+        FitShorts(Parts[LeadThigh + Offset], Bones.Pose[B::Pelvis], Side, Socket, Knee, bRedCorner);
+        FitBoot(Parts[LeadShin + Offset], Bones.Pose[B::FootL + Limb], Knee);
         Parts[LeadBoot + Offset]->SetRelativeTransform(Bones.Pose[B::FootL + Limb]);
 
         // Clavicle rolls toward the chin on guard and protracts on extension.

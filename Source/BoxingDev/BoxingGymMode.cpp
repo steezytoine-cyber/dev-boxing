@@ -265,6 +265,13 @@ void ABoxingFighter::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult)
                                                 : FVector::ZeroVector;
     const FVector Center = GetActorLocation() + Separation * 0.5;
     // Optional static art review. No changes to the playable camera or drill.
+    if (PortraitFrame >= 100)
+    {
+        OutResult.Location = Center + FVector(10,246,62);
+        OutResult.Rotation = (Center + FVector(0,0,46) - OutResult.Location).Rotation();
+        OutResult.FOV = 42;
+        return;
+    }
     if (PortraitFrame >= 20)
     {
         const bool bRed = PortraitFrame >= 60;
