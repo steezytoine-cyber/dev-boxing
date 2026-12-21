@@ -1,0 +1,190 @@
+#include "BoxerSurface.h"
+#include "BoxerSkeleton.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+
+bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
+{
+    const FString Path = FPaths::ProjectContentDir() / TEXT("Boxers") /
+        (bRed ? TEXT("red.boxer") : TEXT("blue.boxer"));
+    FString Data;
+    if (!FFileHelper::LoadFileToString(Data, *Path) || !Data.StartsWith(TEXT("BXR1 ")))
+    {
+        return false;
+    }
+    const TCHAR* Cursor = *Data + 5;
+    bool bValid = true;
+    auto Number = [&]()
+    {
+        while (FChar::IsWhitespace(*Cursor)) ++Cursor;
+        const bool bNegative = *Cursor == '-';
+        if (bNegative) ++Cursor;
+        if (!FChar::IsDigit(*Cursor)) bValid = false;
+        double Value = 0.;
+        while (FChar::IsDigit(*Cursor)) Value = Value*10. + (*Cursor++ - '0');
+        if (*Cursor == '.')
+        {
+            ++Cursor;
+            double Place = .1;
+            while (FChar::IsDigit(*Cursor))
+            {
+                Value += (*Cursor++ - '0') * Place;
+                Place *= .1;
+            }
+        }
+        if (Value > 100000.) { bValid = false; return 0.; }
+        if (bNegative) Value = -Value;
+        return Value;
+    };
+    auto Vector = [&]()
+    {
+        const double X = Number();
+        const double Y = Number();
+        return FVector(X, Y, Number());
+    };
+    const int32 Count = int32(Number());
+    const int32 Triangles = int32(Number());
+    if (!bValid || Count < 3 || Triangles < 1) return false;
+    HeadCenter = Vector();
+    Shoulder = Vector();
+    Elbow = Vector();
+    Wrist = Vector();
+    Points.Reserve(Count);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        FPoint& P = Points.AddDefaulted_GetRef();
+        P.Bind = Vector();
+        P.Head = Number();
+        P.Arm = Number();
+        P.Forearm = Number();
+        const FVector RGB = Vector();
+        if (!bValid || RGB.GetMin() < 0 || RGB.GetMax() > 255 ||
+            !FMath::IsWithinInclusive(P.Head,0.,1.) || !FMath::IsWithinInclusive(P.Arm,0.,1.) ||
+            !FMath::IsWithinInclusive(P.Forearm,0.,1.)) return false;
+        Colors.Emplace(uint8(RGB.X), uint8(RGB.Y), uint8(RGB.Z), 255);
+        Positions.Add(P.Bind);
+    }
+    Indices.Reserve(Triangles*3);
+    for (int32 I = 0; I < Triangles*3; ++I)
+    {
+        const int32 Index = int32(Number());
+        if (!bValid || !Points.IsValidIndex(Index)) return false;
+        Indices.Add(Index);
+    }
+    auto* Material = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
+    if (!Material) return false;
+    Shaded.SetNumUninitialized(Colors.Num());
+    RebuildNormals();
+    Mesh->ClearAllMeshSections();
+    Mesh->CreateMeshSection(0, Positions, Indices, Normals, {}, Colors, {}, false);
+    Mesh->SetMaterial(0,Material);
+    UE_LOG(LogTemp, Display, TEXT("Loaded boxer surface %s (%d vertices, %d triangles)"), *Path, Count, Triangles);
+    return true;
+}
+
+void FBoxerSurface::RebuildNormals()
+{
+    Normals.Reset(Positions.Num());
+    Normals.AddZeroed(Positions.Num());
+    for (int32 I = 0; I < Indices.Num(); I += 3)
+    {
+        const int32 A = Indices[I], B = Indices[I+1], C = Indices[I+2];
+        const FVector N = FVector::CrossProduct(Positions[C]-Positions[A], Positions[B]-Positions[A]);
+        Normals[A] += N;
+        Normals[B] += N;
+        Normals[C] += N;
+    }
+    for (FVector& N : Normals) N = N.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+}
+
+void FBoxerSurface::Deform(UProceduralMeshComponent* Mesh, const FBoxerSkeleton& Bones, bool bRed)
+{
+    using B = FBoxerSkeleton;
+    const FTransform& Head = Bones.Pose[B::Head];
+    const FTransform& Chest = Bones.Pose[B::Chest];
+    const FTransform& Hips = Bones.Pose[B::Pelvis];
+    const double Height = FVector::Distance(Hips.GetLocation(),Chest.GetLocation())/43.;
+    const double Width = bRed ? 1.085 : .985;
+    struct FArm
+    {
+        FVector RestElbow, Joint;
+        FQuat Upper, Lower;
+        FVector UpperDelta, LowerDelta;
+    } Arms[2];
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const int32 Offset = Side * B::SideStride;
+        const FVector Start = Bones.Pose[B::UpperArmL+Offset].GetLocation();
+        const FVector End = Bones.Pose[B::GloveL+Offset].GetLocation();
+        FArm& A = Arms[Side];
+        A.Joint = Bones.Pose[B::LowerArmL+Offset].GetLocation();
+        const FVector Mirror(1, Side == 0 ? 1 : -1, 1);
+        A.RestElbow = Elbow*Mirror;
+        const FVector U = (Elbow-Shoulder)*Mirror, V = (Wrist-Elbow)*Mirror;
+        const FVector Upper = A.Joint-Start, Lower = End-A.Joint;
+        // Transport the bent arm's orientation with the shoulder. The shortest
+        // swing at the elbow avoids a roll discontinuity at full extension.
+        const FQuat Rib = Chest.GetRotation();
+        A.Upper = FQuat::FindBetweenNormals(Rib.RotateVector(U.GetSafeNormal()), Upper.GetSafeNormal()) * Rib;
+        A.Lower = FQuat::FindBetweenNormals(A.Upper.RotateVector(V.GetSafeNormal()), Lower.GetSafeNormal()) * A.Upper;
+        A.UpperDelta = Upper - A.Upper.RotateVector(U);
+        A.LowerDelta = Lower - A.Lower.RotateVector(V);
+    }
+    for (int32 I = 0; I < Points.Num(); ++I)
+    {
+        const FPoint& P = Points[I];
+        const FVector& V = P.Bind;
+        const FVector Skull = Head.TransformPosition(V-HeadCenter);
+        if (P.Head == 1.)
+        {
+            Positions[I] = Skull;
+            continue;
+        }
+        const double Waist = FMath::SmoothStep(25.,40.,-V.Z);
+        const FVector Torso = Chest.TransformPosition(V * FVector(bRed ? 1.08 : 1., Width, Height));
+        FVector Result = FMath::Lerp(Torso,Hips.TransformPosition(FVector(V.X*.97,V.Y*.93,(V.Z+43.)*Height)),Waist);
+        if (P.Arm > 0.)
+        {
+            const FArm& A = Arms[V.Y < 0 ? 0 : 1];
+            const FVector Relative = V - A.RestElbow;
+            const double Upper = FVector::DotProduct(Relative,A.RestElbow-Shoulder*FVector(1,V.Y<0?1:-1,1)) /
+                (Elbow-Shoulder).SizeSquared();
+            const FVector U = Relative * (bRed ? 1.05 : 1.);
+            const double Lower = FVector::DotProduct(Relative,(Wrist-Elbow)*FVector(1,V.Y<0?1:-1,1)) /
+                (Wrist-Elbow).SizeSquared();
+            const double Bend = FMath::Clamp(P.Forearm/P.Arm,0.,1.);
+            const FVector Arm = A.Joint + FQuat::Slerp(A.Upper,A.Lower,Bend).RotateVector(U)
+                + FMath::Lerp(A.UpperDelta*Upper,A.LowerDelta*Lower,Bend);
+            Result = FMath::Lerp(Result,Arm,P.Arm);
+        }
+        Positions[I] = FMath::Lerp(Result,Skull,P.Head);
+    }
+    RebuildNormals();
+    // Keep the vertex color material's emissive contribution low in the
+    // sockets and under the chin. Shape the bounce from the canvas and
+    // rim from the windows with the deformed, world-oriented normals.
+    const FQuat ToLocal = Mesh->GetComponentQuat().Inverse();
+    const FVector Key = ToLocal.RotateVector(FVector(-.30,.54,.79));
+    const FVector Rim = ToLocal.RotateVector(FVector(.14,-.89,.43));
+    const FVector Half = ToLocal.RotateVector(FVector(-.16,.83,.53));
+    for (int32 I = 0; I < Normals.Num(); ++I)
+    {
+        const FVector& N = Normals[I];
+        const double K = FMath::Max(0., .22+.78*FVector::DotProduct(Key,N));
+        const double R = FMath::Max(0., FVector::DotProduct(Rim,N));
+        const double H = FMath::Max(0., FVector::DotProduct(Half,N));
+        const double H4 = FMath::Square(H*H);
+        const double Sheen = 7.*FMath::Square(H4*H4);
+        const double Diffuse = .119 + .348*K + .035*(N.Z+1.);
+        const double Edge = .3*R*R;
+        const FColor& C = Colors[I];
+        auto Channel = [](double X) { return uint8(FMath::Clamp(X+.5, 0., 255.)); };
+        Shaded[I] = FColor(Channel(C.R*(Diffuse+.65*Edge)+Sheen),
+                           Channel(C.G*(Diffuse+.91*Edge)+Sheen),
+                           Channel(C.B*(Diffuse+1.36*Edge)+Sheen+Edge*5.));
+    }
+    Mesh->UpdateMeshSection(0,Positions,Normals,{},Shaded,{});
+}

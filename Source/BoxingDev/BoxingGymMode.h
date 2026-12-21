@@ -128,6 +128,7 @@ private:
     bool bPunchFromGuard = false;
     FVector RaisedLead = FVector::ZeroVector;
     FVector RaisedRear = FVector::ZeroVector;
+    int32 PortraitFrame = INDEX_NONE;
     bool bMeasureFrames = false;
     double LastFrame = 0.;
     double WarmupEnd = 0.;

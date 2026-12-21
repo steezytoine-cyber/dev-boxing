@@ -111,7 +111,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Local bone pose follows parent"), Parent >= 0 && Parent < Bone &&
                     (Bones.Local[Bone] * Bones.Pose[Parent]).Equals(Bones.Pose[Bone], .001));
             }
-            TestEqual(TEXT("All body segments present"), Fighter->Rig->Parts.Num(), 16);
+            TestEqual(TEXT("All body segments present"), Fighter->Rig->Parts.Num(), 12);
             for (const auto& Part : Fighter->Rig->Parts)
             {
                 TestTrue(TEXT("Rig has registered geometry and a material"),
@@ -120,27 +120,24 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             }
         }
 
-        // Match actual section boundaries, independently of the joint solver.
+        // Both shoulders now share indexed geometry with the chest and neck.
         auto CheckSeams = [this](const UBoxerRig* Rig)
         {
-            auto* Torso = Rig->Parts[1].Get();
-            const auto& Vertices = Torso->GetProcMeshSection(0)->ProcVertexBuffer;
-            for (int32 ArmIndex : {7,13})
+            const auto* Skin = Rig->Parts[1]->GetProcMeshSection(0);
+            if (!TestNotNull(TEXT("Continuous upper body"), Skin)) return;
+            const auto& Vertices = Skin->ProcVertexBuffer;
+            TestTrue(TEXT("Anatomical model loaded"), Vertices.Num() > 6000);
+            bool bValid = true;
+            for (int32 I = 0; I < Skin->ProcIndexBuffer.Num(); I += 3)
             {
-                auto* Arm = Rig->Parts[ArmIndex].Get();
-                const auto& Sleeve = Arm->GetProcMeshSection(0)->ProcVertexBuffer;
-                bool bJoined = true;
-                for (int32 I = 0; I < 16; ++I)
+                for (int32 J = 0; J < 3; ++J)
                 {
-                    const FVector P = Arm->GetComponentTransform().TransformPosition(Sleeve[I].Position);
-                    const FVector Q = Torso->GetComponentTransform().InverseTransformPosition(P);
-                    bJoined &= Vertices.ContainsByPredicate([&Q](const FProcMeshVertex& V)
-                    {
-                        return V.Position.Equals(Q, .01);
-                    });
+                    const FVector& A = Vertices[Skin->ProcIndexBuffer[I+J]].Position;
+                    const FVector& B = Vertices[Skin->ProcIndexBuffer[I+(J+1)%3]].Position;
+                    bValid &= !A.ContainsNaN() && FVector::DistSquared(A,B) < 25.*25.;
                 }
-                TestTrue(TEXT("All shoulder seam vertices stay on the torso"), bJoined);
             }
+            TestTrue(TEXT("Skin remains finite without detached triangles"), bValid);
         };
         CheckSeams(Boxer->Rig);
         CheckSeams(Partner->Rig);

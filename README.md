@@ -95,12 +95,33 @@ and regains steering as the hand comes back. The right stick still controls
 the upper body independently. The ringside camera follows the midpoint and
 pulls back as the gap opens.
 
-Both corners use a 24-bone runtime reference skeleton with separate
-clavicle, wrist, glove and toe transforms. Blue wears a sleeveless top
-to expose the shoulder and elbow motion. Red wears a long-sleeved top.
-Watch the moving seams at the shoulder, the elbow path and the heel
-lifting around a planted toe. Both are procedural training models.
-Final character art, damage effects and fight audio are still ahead.
+## Boxer art
+
+Both fighters use a continuous upper body from scalp to waist and wrists.
+The existing 24-bone rig drives the mesh. The gloves, waistband, pants and
+boots are separate. Skin, brow, hair and beard colors are painted into
+the vertices. Facial expressions, fine textures and strand hair are still
+future work.
+
+Append `-BoxingPortrait` to the Mac tester command for a static art review
+with the drill and HUD paused. The camera starts at ringside, then moves
+to the blue and red fighters in turn. The gloves lower for the close-ups.
+Capture frames 16, 35, 55, 75 and 95 for the five views.
+
+The two [fighter meshes](Content/Boxers) are adapted from the MakeHuman
+Community's [HM08 base](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/3dobjs),
+[male proportion targets](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets/macrodetails)
+and [default weights](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/rigs/default_weights.mhw).
+The base assets are [CC0](https://static.makehumancommunity.org/about/license.html).
+The source files credit Data Collection AB, Joel Palmius and Jonas Hauquier.
+Only the fitted mesh data is needed at runtime. No third-party character
+generator or network connection is required.
+
+The plain-text `.boxer` files start with the format tag, vertex and triangle
+counts, then four XYZ anchors for the head, shoulder, elbow and wrist.
+Each vertex stores a rest position in centimeters, head, arm and forearm
+weights and linear RGB bytes. The final rows contain zero-based triangle
+indices in Unreal winding order.
 
 ## Reading contact
 
@@ -151,11 +172,10 @@ adding binary assets.
 
 ## Verification
 
-The Intel Mac build and headless Unreal test passed with Unreal Engine 5.5.4
-and Xcode 16.4. The test `BoxingDev.Sparring.JabAndCounter` checks movement,
+The test `BoxingDev.Sparring.JabAndCounter` checks movement,
 foot planting, rear-foot pivot, six punches to both targets, uppercut button
 pairs, one-two contact and counter timing at simulated frame rates of 15, 30,
-60 and 120 FPS. The test checks shoulder seams in both stances, then
+60 and 120 FPS. The test checks for overstretched skin in both stances, then
 exercises approach, circling, planting, counter timing and retreat. Its motion
 log reports time from the first input to each contact, sampled overlap of
 the returning jab and starting straight, and maximum glove travel per frame.

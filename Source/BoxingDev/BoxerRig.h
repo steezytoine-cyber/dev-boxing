@@ -37,8 +37,7 @@ private:
     UPROPERTY()
     TArray<TObjectPtr<UProceduralMeshComponent>> Parts;
 
-    UPROPERTY()
-    TObjectPtr<UMaterialInstanceDynamic> Skin;
+    TSharedPtr<struct FBoxerSurface> Surface;
 
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> Kit;
@@ -47,7 +46,7 @@ private:
     TObjectPtr<UMaterialInstanceDynamic> Belt;
 
     FBoxerSkeleton Bones;
-    void BuildProfile(bool bBeard);
+    void BuildProfile(bool bRed);
     bool bRedCorner = false;
     FVector StancePoint(int32 Side) const;
     static constexpr float SwitchDuration = .32f;

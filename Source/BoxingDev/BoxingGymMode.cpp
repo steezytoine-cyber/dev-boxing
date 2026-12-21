@@ -1,6 +1,9 @@
 #include "BoxingGymMode.h"
 #include "BoxerRig.h"
 
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#endif
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/Canvas.h"
@@ -170,6 +173,7 @@ void ABoxingFighter::PostInitializeComponents()
     {
         return;
     }
+    if (FParse::Param(FCommandLine::Get(), TEXT("BoxingPortrait"))) PortraitFrame = 0;
     bMeasureFrames = FParse::Param(FCommandLine::Get(), TEXT("BoxingPerf"));
     Rig->Build();
     UpdatePose();
@@ -260,6 +264,18 @@ void ABoxingFighter::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult)
     const FVector Separation = IsValid(Opponent) ? Opponent->GetActorLocation() - GetActorLocation()
                                                 : FVector::ZeroVector;
     const FVector Center = GetActorLocation() + Separation * 0.5;
+    // Optional static art review. No changes to the playable camera or drill.
+    if (PortraitFrame >= 20)
+    {
+        const bool bRed = PortraitFrame >= 60;
+        const FVector Boxer = bRed && Opponent ? Opponent->GetActorLocation() : GetActorLocation();
+        const FVector Focus = Boxer + FVector(bRed ? -8 : 8, 0, 143);
+        const bool bClose = PortraitFrame >= 80 || (PortraitFrame >= 40 && PortraitFrame < 60);
+        OutResult.Location = Focus + (bClose ? FVector(bRed ? -56 : 56, 65, 1) : FVector(bRed ? -73 : 73, 149, 7));
+        OutResult.Rotation = (Focus + FVector(0, 0, bClose ? 10 : -14) - OutResult.Location).Rotation();
+        OutResult.FOV = bClose ? 45 : 49;
+        return;
+    }
     const double Pullback = FMath::Max(0., Separation.Size2D() - 120.);
     // Rise for depth so a boxer circling the partner stays in frame.
     const double Depth = FMath::Abs(Separation.Y);
@@ -529,6 +545,27 @@ void ABoxingFighter::Tick(float DeltaSeconds)
         return;
     }
 
+    if (PortraitFrame != INDEX_NONE)
+    {
+#if WITH_EDITOR
+        if (PortraitFrame == 2)
+        {
+            // Wait for the mesh's shader permutation before grabbing stills.
+            FAssetCompilingManager::Get().FinishAllCompilation();
+        }
+#endif
+        ++PortraitFrame;
+        if (PortraitFrame == 20)
+        {
+            for (ABoxingFighter* Model : {this, Opponent.Get()})
+            {
+                Model->Rig->Pose(Model->UpperBody->GetRelativeTransform(), FVector(9,0,155),
+                    FVector(36,-23,103), FVector(31,24,101), EBoxingPunch::Jab, 0, 0, 0,
+                    FVector::ZeroVector, false);
+            }
+        }
+        return;
+    }
     if (bMeasureFrames)
     {
         RecordFrame();
@@ -967,6 +1004,7 @@ FString ABoxingFighter::GetContactLabel() const
 void ABoxingDrillHUD::DrawHUD()
 {
     Super::DrawHUD();
+    if (FParse::Param(FCommandLine::Get(), TEXT("BoxingPortrait"))) return;
     const auto* Fighter = Cast<ABoxingFighter>(GetOwningPawn());
     if (!Fighter || !Canvas)
     {
