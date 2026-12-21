@@ -1,7 +1,8 @@
 #include "../BoxingGymMode.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-#include "Components/StaticMeshComponent.h"
+#include "../BoxerRig.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -67,13 +68,24 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             }
         };
 
+        for (auto* Fighter : {Boxer, Partner})
+        {
+            TestEqual(TEXT("All body segments present"), Fighter->Rig->Parts.Num(), 16);
+            for (const auto& Part : Fighter->Rig->Parts)
+            {
+                TestTrue(TEXT("Rig has registered geometry and a material"),
+                    Part->IsRegistered() && Part->GetNumSections() > 0 &&
+                    !Part->GetProcMeshSection(0)->ProcIndexBuffer.IsEmpty() && Part->GetMaterial(0));
+            }
+        }
+
         Advance(1.8f, Neutral);
         TestTrue(TEXT("Partner signals a single jab"), Boxer->GetDrillCue() == EDrillCue::Slip);
         Advance(0.4f, Neutral);
         TestTrue(TEXT("Standing still takes the jab"), Boxer->GetDrillCue() == EDrillCue::TookJab);
         TestTrue(TEXT("Hit closes the counter window"), Boxer->CounterRemaining == 0.f);
         Advance(0.4f, Neutral);
-        TestTrue(TEXT("Hand returns to guard"), Partner->LeadGlove->GetRelativeLocation().Equals(FVector(22, -20, 16)));
+        TestTrue(TEXT("Hand returns to guard"), Partner->LeadGlove->GetRelativeLocation().Equals(FVector(31, -14, 38)));
 
         Advance(1.7f, Neutral);
         Advance(0.4f, FVector2D(0, 1));
@@ -108,6 +120,39 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Boxer->StartJab();
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Early jab earns no counter"), Boxer->bJabConnected && !Boxer->bCounterAttempt);
+
+        Advance(.5f, Neutral);
+        const FVector2D SideStep(0, 1);
+        const FVector Origin = Boxer->GetActorLocation();
+        const FVector Rear = Boxer->Rig->Feet[1];
+        Advance(.03f, Neutral, SideStep);
+        TestTrue(TEXT("Weight builds before full step speed"),
+            Boxer->FootVelocity.Size2D() > 0 && Boxer->FootVelocity.Size2D() < 90);
+        Advance(.07f, Neutral, SideStep);
+        const double FreeTravel = FVector::Dist2D(Origin, Boxer->GetActorLocation());
+        TestTrue(TEXT("Support boot stays planted during the first step"),
+            Rear.Equals(Boxer->Rig->Feet[1], .01) && Boxer->Rig->Feet[0].Z > Rear.Z);
+        Advance(.55f, Neutral);
+        TestTrue(TEXT("Both boots settle after release"), Boxer->FootVelocity.IsNearlyZero() &&
+            Boxer->Rig->MovingFoot == INDEX_NONE &&
+            Boxer->Rig->Feet[0].Equals(Boxer->Rig->StancePoint(0), .51) &&
+            Boxer->Rig->Feet[1].Equals(Boxer->Rig->StancePoint(1), .51));
+
+        const FVector Planted = Boxer->GetActorLocation();
+        const FRotator Aim = Boxer->GetActorRotation();
+        Boxer->StartJab();
+        Advance(.1f, Neutral, SideStep);
+        TestTrue(TEXT("Jab commits to its line and limits lateral travel"),
+            Aim.Equals(Boxer->GetActorRotation(), .01) &&
+            FVector::Dist2D(Planted, Boxer->GetActorLocation()) < FreeTravel * .5);
+        TestTrue(TEXT("Moving jab connected"), Boxer->bJabConnected);
+        TestEqual(TEXT("Glove stops at surface of head"),
+            FVector::Distance(Boxer->LeadGlove->GetComponentLocation(),
+                Partner->Head->GetComponentLocation()), 19., .15);
+        Advance(.4f, Neutral, SideStep);
+        TestTrue(TEXT("Steering and guard recover"), Boxer->JabTime < 0.f &&
+            Boxer->FootVelocity.Size2D() > 120 && !Aim.Equals(Boxer->GetActorRotation(), 1.) &&
+            Boxer->LeadGlove->GetRelativeLocation().Equals(FVector(31, -14, 38)));
     }
     return true;
 }

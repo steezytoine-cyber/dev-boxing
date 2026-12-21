@@ -7,8 +7,7 @@
 #include "BoxingGymMode.generated.h"
 
 class UCameraComponent;
-class UMaterialInstanceDynamic;
-class UStaticMeshComponent;
+class UBoxerRig;
 
 enum class EDrillCue : uint8
 {
@@ -35,6 +34,7 @@ private:
     friend class FBoxingSparringTest;
 
     void StartJab();
+    void UpdatePose();
     void AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void AdvancePartner(float DeltaSeconds);
@@ -47,10 +47,10 @@ private:
     TObjectPtr<USceneComponent> UpperBody;
 
     UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> Head;
+    TObjectPtr<USceneComponent> Head;
 
     UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> LeadGlove;
+    TObjectPtr<USceneComponent> LeadGlove;
 
     UPROPERTY()
     TObjectPtr<UCameraComponent> RingsideCamera;
@@ -59,7 +59,11 @@ private:
     TObjectPtr<ABoxingFighter> Opponent;
 
     UPROPERTY()
-    TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;
+    TObjectPtr<UBoxerRig> Rig;
+
+    FVector FootVelocity = FVector::ZeroVector;
+    FVector ReachPosition = FVector::ZeroVector;
+    float Extension = 0.f;
 
     FVector2D Lean = FVector2D::ZeroVector;
     float ContactTime = 0.f;

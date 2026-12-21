@@ -26,12 +26,30 @@ use **Platforms → Windows → Package Project** from the Windows editor.
 | Lean and return to neutral | Right stick | Arrow keys |
 | Jab | Cross | Space |
 
+## Footwork and jabs
+
+Start with a short left-stick tap, then hold it to take several steps. Watch
+the support boot stay planted as the other foot moves. Forward steps build
+more speed than retreats or sidesteps. Release the stick to settle into guard.
+
+Try a sidestep, then repeat it while tapping Cross. The boxer carries some
+momentum into the jab, commits to the starting direction through extension,
+and regains steering as the hand comes back. The right stick still controls
+the upper body independently. The ringside camera follows the midpoint and
+pulls back as the gap opens.
+
+Both corners share an original articulated training model generated in Unreal.
+The limbs bend to reach the planted boots and the glove targets. The model is
+an early movement study. Final character art, damage effects and fight audio
+are still ahead.
+
 ## Slip and counter
 
 Start in range. Watch the red lead glove rise. On **SLIP**, push the right stick
 up or down to take your head off the line. On **COUNTER NOW**, release the stick
-and tap Cross. A green flash confirms the counter landed. Gold means an ordinary
-jab landed. A red flash on your fighter means the partner caught you.
+and tap Cross. A green flash on the partner's waistband confirms the counter
+landed. Gold means an ordinary jab landed. A red flash on your waistband
+means the partner caught you.
 
 The partner starts a jab every 2.5 seconds while in range. A miss gives you
 0.65 seconds to start a single counter. Stepping away can beat the jab, but you
@@ -45,6 +63,7 @@ adding binary assets.
 ## Verification
 
 The Intel Mac build and headless Unreal test passed with Unreal Engine 5.5.4
-and Xcode 16.4. The test `BoxingDev.Sparring.JabAndCounter` checks timing and
-contact at simulated frame rates of 15, 30, 60 and 120 FPS. Visual feedback
-and physical DualSense timing still need a hands-on check for this drill.
+and Xcode 16.4. The test `BoxingDev.Sparring.JabAndCounter` checks movement,
+foot planting, jab commitment, contact and counter timing at simulated frame
+rates of 15, 30, 60 and 120 FPS. The new footwork and poses still need a
+hands-on DualSense check. The Windows build has yet to be tested.
