@@ -11,7 +11,7 @@ class UBoxerRig;
 
 enum class EDrillCue : uint8
 {
-    None, StepCloser, Slip, CounterNow, TookJab, Landed, CounterLanded, Missed
+    None, StepCloser, Slip, CounterNow, TookJab, Landed, StraightLanded, OneTwo, CounterLanded, Missed
 };
 
 UCLASS()
@@ -34,11 +34,14 @@ private:
     friend class FBoxingSparringTest;
 
     void StartJab();
+    void StartStraight();
+    void BeginPunch(bool bRear);
+    USceneComponent* ActiveGlove() const;
     void UpdatePose();
     void AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void AdvancePartner(float DeltaSeconds);
-    void AdvancePlayerJab(float DeltaSeconds);
+    void AdvancePlayerPunch(float DeltaSeconds);
     void ShowContact(FLinearColor Color);
     void FadeContact(float DeltaSeconds);
     void ShowResult(EDrillCue Result);
@@ -51,6 +54,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<USceneComponent> LeadGlove;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> RearGlove;
 
     UPROPERTY()
     TObjectPtr<UCameraComponent> RingsideCamera;
@@ -67,8 +73,12 @@ private:
 
     FVector2D Lean = FVector2D::ZeroVector;
     float ContactTime = 0.f;
-    float JabTime = -1.f;
-    bool bJabConnected = false;
+    float PunchTime = -1.f;
+    bool bRearStraight = false;
+    bool bStraightQueued = false;
+    float LinkRemaining = 0.f;
+    bool bLinkedStraight = false;
+    bool bPunchConnected = false;
     bool bCounterAttempt = false;
 
     // Negative time is the guard interval before the next windup.

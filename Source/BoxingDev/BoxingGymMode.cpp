@@ -20,8 +20,6 @@ namespace
 {
 constexpr float FighterLimit = 264.f;
 constexpr float FighterSpacing = 76.f;
-constexpr float JabDuration = 0.34f;
-constexpr float JabExtensionTime = 0.12f;
 constexpr float PartnerRange = 114.f;
 constexpr float Windup = 0.48f;
 constexpr float FullReach = Windup + 0.16f;
@@ -31,6 +29,18 @@ constexpr float CounterWindow = 0.65f;
 const FVector LoadedGlove(23, -14, 47);
 const FVector ExtendedGlove(89, 0, 55);
 const FVector GuardPosition(31, -14, 38);
+struct FPunchMotion
+{
+    FVector Guard;
+    FVector Target;
+    float Peak;
+    float Duration;
+    float Mobility;
+};
+
+const FPunchMotion Jab{GuardPosition, ExtendedGlove, .12f, .34f, .18f};
+const FPunchMotion Straight{FVector(23, 14, 41), FVector(92, 0, 55), .18f, .48f, .08f};
+
 const FLinearColor Blue(0.03f, 0.32f, 0.8f);
 const FLinearColor Red(0.74f, 0.07f, 0.045f);
 const FLinearColor Gold(1.f, 0.63f, 0.1f);
@@ -115,6 +125,9 @@ ABoxingFighter::ABoxingFighter()
     LeadGlove = CreateDefaultSubobject<USceneComponent>(TEXT("LeadGlove"));
     LeadGlove->SetupAttachment(UpperBody);
     LeadGlove->SetRelativeLocation(GuardPosition);
+    RearGlove = CreateDefaultSubobject<USceneComponent>(TEXT("RearGlove"));
+    RearGlove->SetupAttachment(UpperBody);
+    RearGlove->SetRelativeLocation(Straight.Guard);
     Rig = CreateDefaultSubobject<UBoxerRig>(TEXT("BoxerRig"));
     Rig->SetupAttachment(RootComponent);
 
@@ -138,7 +151,9 @@ void ABoxingFighter::UpdatePose()
 {
     const FTransform& Body = UpperBody->GetRelativeTransform();
     Rig->Pose(Body, Body.TransformPosition(Head->GetRelativeLocation()),
-        Body.TransformPosition(LeadGlove->GetRelativeLocation()), Extension,
+        Body.TransformPosition(LeadGlove->GetRelativeLocation()),
+        Body.TransformPosition(RearGlove->GetRelativeLocation()),
+        bRearStraight ? 0.f : Extension, bRearStraight ? Extension : 0.f,
         FMath::Max(0.f, ContactTime / 0.18f));
 }
 
@@ -188,17 +203,45 @@ void ABoxingFighter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAxis(TEXT("LeanHorizontal"));
     Input->BindAxis(TEXT("LeanVertical"));
     Input->BindAction(TEXT("Jab"), IE_Pressed, this, &ABoxingFighter::StartJab);
+    Input->BindAction(TEXT("RearStraight"), IE_Pressed, this, &ABoxingFighter::StartStraight);
 }
 
 void ABoxingFighter::StartJab()
 {
-    if (JabTime < 0.f)
+    if (PunchTime < 0.f)
     {
-        JabTime = 0.f;
-        bJabConnected = false;
-        bCounterAttempt = CounterRemaining > 0.f;
-        CounterRemaining = 0.f;
+        BeginPunch(false);
     }
+}
+
+void ABoxingFighter::StartStraight()
+{
+    if (PunchTime < 0.f)
+    {
+        BeginPunch(true);
+    }
+    else if (!bRearStraight)
+    {
+        // Allow a single follow-up even if the player taps Square before the jab lands.
+        bStraightQueued = true;
+    }
+}
+
+void ABoxingFighter::BeginPunch(bool bRear)
+{
+    PunchTime = 0.f;
+    bRearStraight = bRear;
+    bStraightQueued = false;
+    bPunchConnected = false;
+    bLinkedStraight = bRear && LinkRemaining > 0.f;
+    LinkRemaining = 0.f;
+    bCounterAttempt = CounterRemaining > 0.f;
+    CounterRemaining = 0.f;
+}
+
+USceneComponent* ABoxingFighter::ActiveGlove() const
+{
+    return bRearStraight ? RearGlove.Get() : LeadGlove.Get();
 }
 
 void ABoxingFighter::Tick(float DeltaSeconds)
@@ -228,15 +271,17 @@ void ABoxingFighter::AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D 
         Opponent->FadeContact(Dt);
         CounterRemaining = FMath::Max(0.f, CounterRemaining - Dt);
         ResultTime = FMath::Max(0.f, ResultTime - Dt);
+        LinkRemaining = FMath::Max(0.f, LinkRemaining - Dt);
         // Once the glove lands, body momentum must not drag it through the target.
-        const FVector GloveBeforeStep = LeadGlove->GetComponentLocation();
+        USceneComponent* Glove = ActiveGlove();
+        const FVector GloveBeforeStep = Glove->GetComponentLocation();
         MoveAndLean(Dt, Step, TargetLean);
-        if (bJabConnected && JabTime >= 0.f && JabTime < JabExtensionTime)
+        if (bPunchConnected && PunchTime >= 0.f && PunchTime < (bRearStraight ? Straight.Peak : Jab.Peak))
         {
-            LeadGlove->SetWorldLocation(GloveBeforeStep);
+            Glove->SetWorldLocation(GloveBeforeStep);
         }
         AdvancePartner(Dt);
-        AdvancePlayerJab(Dt);
+        AdvancePlayerPunch(Dt);
         Rig->Step(Dt, FootVelocity);
         Opponent->Rig->Step(Dt, FVector::ZeroVector);
     }
@@ -250,9 +295,10 @@ void ABoxingFighter::MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D T
     const FVector Direction(Step.X, -Step.Y, 0);
     const double Forward = FVector::DotProduct(GetActorForwardVector(), Direction.GetSafeNormal());
     const double Speed = 128. + FMath::Abs(Forward) * (Forward >= 0 ? 32. : 12.);
-    // Carry momentum into a jab, plant at extension and regain steering on recovery.
-    const float Mobility = JabTime < 0.f ? 1.f :
-        FMath::Lerp(.18f, 1.f, FMath::SmoothStep(JabExtensionTime, JabDuration, JabTime));
+    const FPunchMotion& Motion = bRearStraight ? Straight : Jab;
+    // Carry momentum into the punch, plant at extension and regain steering on recovery.
+    const float Mobility = PunchTime < 0.f ? 1.f :
+        FMath::Lerp(Motion.Mobility, 1.f, FMath::SmoothStep(Motion.Peak, Motion.Duration, PunchTime));
     const FVector Desired = Direction * Speed * Mobility;
     const float Acceleration = Desired.SizeSquared() < FootVelocity.SizeSquared() ? 1800.f : 1250.f;
     FootVelocity += (Desired - FootVelocity).GetClampedToMaxSize(Acceleration * DeltaSeconds);
@@ -267,7 +313,7 @@ void ABoxingFighter::MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D T
     SetActorLocation(Position);
     FootVelocity = (Position - Start) / DeltaSeconds;
     const FVector Facing = Opponent->GetActorLocation() - Position;
-    if (JabTime < 0.f || JabTime >= JabExtensionTime)
+    if (PunchTime < 0.f || PunchTime >= Motion.Peak)
     {
         SetActorRotation(FMath::RInterpConstantTo(GetActorRotation(), Facing.Rotation(), DeltaSeconds, 440.f));
     }
@@ -311,6 +357,8 @@ void ABoxingFighter::AdvancePartner(float DeltaSeconds)
         if (!bPartnerConnected && ExtendToHead(Glove, Goal, Head->GetComponentLocation()))
         {
             bPartnerConnected = true;
+            LinkRemaining = 0.f;
+            bLinkedStraight = false;
             ShowContact(Red);
             ShowResult(EDrillCue::TookJab);
         }
@@ -332,39 +380,60 @@ void ABoxingFighter::AdvancePartner(float DeltaSeconds)
     }
 }
 
-void ABoxingFighter::AdvancePlayerJab(float DeltaSeconds)
+void ABoxingFighter::AdvancePlayerPunch(float DeltaSeconds)
 {
-    if (JabTime < 0.f)
+    if (PunchTime < 0.f)
     {
         return;
     }
-    const float PreviousTime = JabTime;
-    JabTime += DeltaSeconds;
-    if (PreviousTime < JabExtensionTime)
+    const FPunchMotion& Motion = bRearStraight ? Straight : Jab;
+    USceneComponent* Glove = ActiveGlove();
+    const float PreviousTime = PunchTime;
+    // Snap the jab back to guard faster when the other hand is ready to go.
+    const float ReturnRate = bStraightQueued && PreviousTime >= Motion.Peak ? 2.f : 1.f;
+    PunchTime += DeltaSeconds * ReturnRate;
+    if (PreviousTime < Motion.Peak)
     {
-        Extension = FMath::SmoothStep(0.f, JabExtensionTime, JabTime);
-        const FVector Goal = FMath::Lerp(GuardPosition, ExtendedGlove, Extension);
-        if (!bJabConnected && ExtendToHead(LeadGlove, Goal, Opponent->Head->GetComponentLocation()))
+        Extension = FMath::SmoothStep(0.f, Motion.Peak, PunchTime);
+        const FVector Goal = FMath::Lerp(Motion.Guard, Motion.Target, Extension);
+        if (!bPunchConnected && ExtendToHead(Glove, Goal, Opponent->Head->GetComponentLocation()))
         {
-            bJabConnected = true;
+            bPunchConnected = true;
             Opponent->ShowContact(bCounterAttempt ? Mint : Gold);
-            ShowResult(bCounterAttempt ? EDrillCue::CounterLanded : EDrillCue::Landed);
+            EDrillCue Result = EDrillCue::Landed;
+            if (bRearStraight)
+            {
+                Result = bLinkedStraight ? EDrillCue::OneTwo : EDrillCue::StraightLanded;
+            }
+            else
+            {
+                LinkRemaining = .44f;
+            }
+            ShowResult(bCounterAttempt ? EDrillCue::CounterLanded : Result);
         }
-        ReachPosition = LeadGlove->GetRelativeLocation();
-        if (JabTime >= JabExtensionTime && !bJabConnected)
+        ReachPosition = Glove->GetRelativeLocation();
+        if (PunchTime >= Motion.Peak && !bPunchConnected)
         {
             ShowResult(EDrillCue::Missed);
         }
     }
 
-    if (JabTime >= JabExtensionTime)
+    if (PunchTime >= Motion.Peak)
     {
-        Extension = 1.f - FMath::SmoothStep(JabExtensionTime, JabDuration, JabTime);
-        LeadGlove->SetRelativeLocation(FMath::Lerp(GuardPosition, ReachPosition, Extension));
+        Extension = 1.f - FMath::SmoothStep(Motion.Peak, Motion.Duration, PunchTime);
+        Glove->SetRelativeLocation(FMath::Lerp(Motion.Guard, ReachPosition, Extension));
     }
-    if (JabTime >= JabDuration)
+    if (bRearStraight)
     {
-        JabTime = -1.f;
+        LeadGlove->SetRelativeLocation(FMath::Lerp(GuardPosition, FVector(19, -14, 46), Extension));
+    }
+    if (PunchTime >= Motion.Duration)
+    {
+        PunchTime = -1.f;
+        if (bStraightQueued)
+        {
+            BeginPunch(true);
+        }
     }
 }
 
@@ -425,6 +494,14 @@ void ABoxingDrillHUD::DrawHUD()
         break;
     case EDrillCue::Landed:
         Label = TEXT("JAB LANDED");
+        Color = Gold;
+        break;
+    case EDrillCue::StraightLanded:
+        Label = TEXT("STRAIGHT LANDED");
+        Color = Gold;
+        break;
+    case EDrillCue::OneTwo:
+        Label = TEXT("ONE-TWO LANDED");
         Color = Gold;
         break;
     case EDrillCue::CounterLanded:

@@ -19,8 +19,8 @@ public:
     void SetRedCorner();
     void SetImpactColor(FLinearColor Color);
     void Step(float DeltaSeconds, const FVector& WorldVelocity);
-    void Pose(const FTransform& Body, const FVector& Head, const FVector& Fist,
-              float Extension, float Impact);
+    void Pose(const FTransform& Body, const FVector& Head, const FVector& LeadHand,
+              const FVector& RearHand, float JabAmount, float StraightAmount, float Impact);
 
 private:
     friend class FBoxingSparringTest;

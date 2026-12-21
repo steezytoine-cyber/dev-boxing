@@ -25,6 +25,19 @@ use **Platforms → Windows → Package Project** from the Windows editor.
 | Step around the ring | Left stick | WASD |
 | Lean and return to neutral | Right stick | Arrow keys |
 | Jab | Cross | Space |
+| Rear straight | Square | J |
+| One-two | Cross then Square | Space then J |
+
+## Rear straight and one-two
+
+From the starting distance, tap Square. Watch the back heel lift and the
+lead glove tuck in as the rear shoulder turns forward. Give the boxer time
+to recover. The straight takes a little longer than the jab.
+
+Tap Cross then Square in quick succession. You can press Square while the
+jab is still going out. The boxer brings the jab back quickly and throws
+one straight. **ONE-TWO LANDED** means both punches connected. Getting
+caught between punches breaks the combination.
 
 ## Footwork and jabs
 
@@ -47,8 +60,8 @@ are still ahead.
 
 Start in range. Watch the red lead glove rise. On **SLIP**, push the right stick
 up or down to take your head off the line. On **COUNTER NOW**, release the stick
-and tap Cross. A green flash on the partner's waistband confirms the counter
-landed. Gold means an ordinary jab landed. A red flash on your waistband
+and tap Cross or Square. A green flash on the partner's waistband confirms the counter
+landed. Gold means an ordinary punch landed. A red flash on your waistband
 means the partner caught you.
 
 The partner starts a jab every 2.5 seconds while in range. A miss gives you
@@ -64,6 +77,7 @@ adding binary assets.
 
 The Intel Mac build and headless Unreal test passed with Unreal Engine 5.5.4
 and Xcode 16.4. The test `BoxingDev.Sparring.JabAndCounter` checks movement,
-foot planting, jab commitment, contact and counter timing at simulated frame
-rates of 15, 30, 60 and 120 FPS. The new footwork and poses still need a
-hands-on DualSense check. The Windows build has yet to be tested.
+foot planting, rear-foot pivot, punch recovery, one-two contact and counter
+timing at simulated frame rates of 15, 30, 60 and 120 FPS. The rear straight
+and one-two still need a hands-on DualSense check. The Windows build has
+yet to be tested.

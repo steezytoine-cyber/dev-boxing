@@ -79,7 +79,52 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             }
         }
 
-        Advance(1.8f, Neutral);
+        const FVector RearGuard = Boxer->RearGlove->GetRelativeLocation();
+        const FVector LeadGuard = Boxer->LeadGlove->GetRelativeLocation();
+        const auto* RearBoot = Boxer->Rig->Parts.FindByPredicate([Boxer](const auto& Part)
+        {
+            return Part->GetComponentLocation().Equals(Boxer->Rig->Feet[1], .01);
+        });
+        if (!TestNotNull(TEXT("Rear boot is at the planted foot"), RearBoot))
+        {
+            return false;
+        }
+        const FVector Toe(18, 0, 0);
+        const FTransform Rest = (*RearBoot)->GetComponentTransform();
+        Boxer->StartStraight();
+        Advance(.18f, Neutral);
+        TestTrue(TEXT("Rear straight connects"), Boxer->GetDrillCue() == EDrillCue::StraightLanded);
+        TestEqual(TEXT("Rear glove stops at the head"),
+            FVector::Distance(Boxer->RearGlove->GetComponentLocation(), Partner->Head->GetComponentLocation()),
+            19., .15);
+        const FTransform Pivot = (*RearBoot)->GetComponentTransform();
+        TestTrue(TEXT("Rear heel rises around a planted toe"),
+            Pivot.TransformPosition(Toe).Equals(Rest.TransformPosition(Toe), .01) &&
+            Pivot.GetLocation().Z > Rest.GetLocation().Z + 3.);
+        TestTrue(TEXT("Lead glove protects the cheek"), Boxer->LeadGlove->GetRelativeLocation().Z > LeadGuard.Z);
+        Advance(.18f, Neutral);
+        Boxer->StartJab();
+        TestTrue(TEXT("Straight recovery prevents an immediate jab"), Boxer->bRearStraight && Boxer->PunchTime > .3f);
+        Advance(.15f, Neutral);
+        TestTrue(TEXT("Hands and rear foot recover"), Boxer->PunchTime < 0.f &&
+            Boxer->LeadGlove->GetRelativeLocation().Equals(LeadGuard, .01) &&
+            Boxer->RearGlove->GetRelativeLocation().Equals(RearGuard, .01) &&
+            (*RearBoot)->GetComponentTransform().Equals(Rest, .01));
+
+        Boxer->StartJab();
+        Advance(.06f, Neutral);
+        Boxer->StartStraight();
+        Boxer->StartStraight();
+        Advance(.11f, Neutral);
+        TestTrue(TEXT("Jab reaches first"), Boxer->GetDrillCue() == EDrillCue::Landed &&
+            Boxer->RearGlove->GetRelativeLocation().Equals(RearGuard, .01));
+        Advance(.29f, Neutral);
+        TestTrue(TEXT("Two clean contacts score a one-two"), Boxer->GetDrillCue() == EDrillCue::OneTwo);
+        Advance(.34f, Neutral);
+        TestTrue(TEXT("One follow-up per jab"), Boxer->PunchTime < 0.f && !Boxer->bStraightQueued);
+
+        // The opening exchange above uses 1.31 seconds of the original drill clock.
+        Advance(.49f, Neutral);
         TestTrue(TEXT("Partner signals a single jab"), Boxer->GetDrillCue() == EDrillCue::Slip);
         Advance(0.4f, Neutral);
         TestTrue(TEXT("Standing still takes the jab"), Boxer->GetDrillCue() == EDrillCue::TookJab);
@@ -101,7 +146,10 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Advance(1.59f, Neutral);
         Advance(0.4f, FVector2D(0, -1));
         TestTrue(TEXT("Opposite slip works"), Boxer->GetDrillCue() == EDrillCue::CounterNow);
-        Advance(0.7f, Neutral);
+        Boxer->StartStraight();
+        Advance(.2f, Neutral);
+        TestTrue(TEXT("Rear straight can counter a slip"), Boxer->GetDrillCue() == EDrillCue::CounterLanded);
+        Advance(.5f, Neutral);
         Boxer->StartJab();
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Late jab is ordinary contact"), Boxer->GetDrillCue() == EDrillCue::Landed);
@@ -112,14 +160,19 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Boxer->StartJab();
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Counter still requires reach"), Boxer->GetDrillCue() == EDrillCue::Missed);
-        Advance(3.f, Neutral);
+        Advance(.22f, Neutral);
+        Boxer->StartStraight();
+        Advance(.2f, Neutral);
+        TestTrue(TEXT("A long straight can still fall short"),
+            !Boxer->bPunchConnected && Boxer->GetDrillCue() == EDrillCue::Missed);
+        Advance(2.58f, Neutral);
         TestTrue(TEXT("Partner waits when out of range"), Boxer->GetDrillCue() == EDrillCue::StepCloser);
         Advance(0.4f, Neutral, FVector2D(1, 0));
         Advance(1.7f, Neutral);
         TestTrue(TEXT("Stepping in restarts the drill"), Boxer->GetDrillCue() == EDrillCue::Slip);
         Boxer->StartJab();
         Advance(0.15f, Neutral);
-        TestTrue(TEXT("Early jab earns no counter"), Boxer->bJabConnected && !Boxer->bCounterAttempt);
+        TestTrue(TEXT("Early jab earns no counter"), Boxer->bPunchConnected && !Boxer->bCounterAttempt);
 
         Advance(.5f, Neutral);
         const FVector2D SideStep(0, 1);
@@ -145,12 +198,12 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Jab commits to its line and limits lateral travel"),
             Aim.Equals(Boxer->GetActorRotation(), .01) &&
             FVector::Dist2D(Planted, Boxer->GetActorLocation()) < FreeTravel * .5);
-        TestTrue(TEXT("Moving jab connected"), Boxer->bJabConnected);
+        TestTrue(TEXT("Moving jab connected"), Boxer->bPunchConnected);
         TestEqual(TEXT("Glove stops at surface of head"),
             FVector::Distance(Boxer->LeadGlove->GetComponentLocation(),
                 Partner->Head->GetComponentLocation()), 19., .15);
         Advance(.4f, Neutral, SideStep);
-        TestTrue(TEXT("Steering and guard recover"), Boxer->JabTime < 0.f &&
+        TestTrue(TEXT("Steering and guard recover"), Boxer->PunchTime < 0.f &&
             Boxer->FootVelocity.Size2D() > 120 && !Aim.Equals(Boxer->GetActorRotation(), 1.) &&
             Boxer->LeadGlove->GetRelativeLocation().Equals(FVector(31, -14, 38)));
     }
