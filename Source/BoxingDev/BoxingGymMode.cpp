@@ -281,6 +281,7 @@ void ABoxingFighter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAxis(TEXT("StepVertical"));
     Input->BindAxis(TEXT("LeanHorizontal"));
     Input->BindAxis(TEXT("LeanVertical"));
+    Input->BindAction(TEXT("PartnerFootwork"), IE_Pressed, this, &ABoxingFighter::TogglePartnerFootwork);
     Input->BindAction(TEXT("SwitchStance"), IE_Pressed, this, &ABoxingFighter::SwitchStance);
     auto BindPunch = [this, Input](FName Action, EPunch Punch)
     {
@@ -588,7 +589,7 @@ void ABoxingFighter::AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D 
                 BeginPunch(Queued, bQueuedBody);
             }
         }
-        Opponent->Rig->Step(Dt, FVector::ZeroVector);
+        Opponent->Rig->Step(Dt, Opponent->FootVelocity);
     }
     UpdatePose();
     Opponent->UpdatePose();
@@ -617,6 +618,7 @@ void ABoxingFighter::MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D T
     Position.Y = FMath::Clamp(Position.Y, -FighterLimit, FighterLimit);
     SetActorLocation(Position);
     FootVelocity = (Position - Start) / DeltaSeconds;
+    MovePartner(DeltaSeconds);
     const FVector Facing = Opponent->GetActorLocation() - Position;
     if (PunchTime < 0.f || PunchTime >= Motion.Peak)
     {
@@ -637,6 +639,60 @@ void ABoxingFighter::MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D T
     const float Dip = Load + Settle + (bBodyPunch ? 10.f * Extension : 0.f);
     UpperBody->SetRelativeLocation(FVector(0, 0, 100 - Dip) + LeanOffset * 18.f);
     UpperBody->SetRelativeRotation(FRotator(-LeanOffset.X * 17.f, 0, LeanOffset.Y * 17.f));
+}
+
+void ABoxingFighter::TogglePartnerFootwork()
+{
+    bMobilePartner = !bMobilePartner;
+    BackStep = 0.f;
+    Opponent->FootVelocity = FVector::ZeroVector;
+}
+
+void ABoxingFighter::MovePartner(float Dt)
+{
+    if (!bMobilePartner)
+    {
+        return;
+    }
+    const FVector From = Opponent->GetActorLocation();
+    const FVector Gap = From - GetActorLocation();
+    const double Range = Gap.Size2D();
+    const FVector Out = Gap.GetSafeNormal2D();
+    const FVector Tangent(-Out.Y, Out.X, 0.);
+    FVector Desired = FVector::ZeroVector;
+    // Never retreat from a live counter or follow the player during a tell.
+    // Leave a quarter second to plant the feet before the next exchange.
+    if (PartnerTime < -.25f && CounterRemaining <= 0.f && Opponent->ContactTime <= 0.f)
+    {
+        const bool bRetreat = BackStep > 0.f && Range < 115.;
+        const double Ideal = bRetreat ? 114. : Exchange == EExchange::Body ? 94. : 101.;
+        const double Error = Ideal - Range;
+        const double Radial = FMath::Abs(Error) < 2. ? 0. : FMath::Clamp(6.*Error, -97., 83.);
+        const double Lateral = Range > 138. ? 0. :
+            54. * CircleSide * FMath::SmoothStep(.34, .78, double(-PartnerTime));
+        Desired = Out * Radial + Tangent * Lateral;
+        // Escape a rope by turning along it instead of driving into the post.
+        if (FMath::Max(FMath::Abs(From.X), FMath::Abs(From.Y)) > 214.)
+        {
+            const double Inside = FVector::DotProduct(Tangent, -From);
+            if (FMath::Abs(Inside) > 36.)
+            {
+                Desired += Tangent * (FMath::Sign(Inside) * 72. - Lateral);
+            }
+        }
+        BackStep = FMath::Max(0.f, BackStep - Dt);
+    }
+    FVector& Speed = Opponent->FootVelocity;
+    Speed += (Desired - Speed).GetClampedToMaxSize(850. * Dt);
+    FVector To = From + Speed * Dt;
+    To.X = FMath::Clamp(To.X, -FighterLimit, FighterLimit);
+    To.Y = FMath::Clamp(To.Y, -FighterLimit, FighterLimit);
+    if (FVector::DistSquared2D(To, GetActorLocation()) < FMath::Square(FighterSpacing))
+    {
+        To = From;
+    }
+    Opponent->SetActorLocation(To);
+    Speed = (To - From) / Dt;
 }
 
 void ABoxingFighter::AdvancePartner(float DeltaSeconds)
@@ -725,6 +781,11 @@ void ABoxingFighter::AdvancePartner(float DeltaSeconds)
         PartnerTime -= PartnerPeriod;
         bPartnerConnected = false;
         bSecondShot = false;
+        if (bMobilePartner)
+        {
+            CircleSide *= -1.f;
+            BackStep = .31f;
+        }
         Exchange = Exchange == EExchange::Jab ? EExchange::OneTwo :
                    Exchange == EExchange::OneTwo ? EExchange::Body : EExchange::Jab;
     }
@@ -876,7 +937,7 @@ EDrillCue ABoxingFighter::GetDrillCue() const
     {
         return LastResult;
     }
-    return GetDistanceTo(Opponent) > PartnerRange ? EDrillCue::StepCloser : EDrillCue::None;
+    return !bMobilePartner && GetDistanceTo(Opponent) > PartnerRange ? EDrillCue::StepCloser : EDrillCue::None;
 }
 
 FString ABoxingFighter::GetContactLabel() const
@@ -922,6 +983,14 @@ void ABoxingDrillHUD::DrawHUD()
              StanceWidth + 22 * Unit, StanceHeight + 12 * Unit);
     DrawRect(FLinearColor(.06f, .48f, .96f), 20 * Unit, Bottom - 6 * Unit, 3 * Unit, StanceHeight + 12 * Unit);
     DrawText(Stance, FLinearColor::White, 32 * Unit, Bottom, SmallFont, Unit);
+    const FString PartnerLabel = Fighter->IsPartnerMoving() ? TEXT("MOVING PARTNER") : TEXT("FIXED PARTNER");
+    float TextWidth, TextHeight;
+    GetTextSize(PartnerLabel, TextWidth, TextHeight, SmallFont, Unit);
+    const float Right = Canvas->SizeX - 20 * Unit;
+    DrawRect(FLinearColor(.01f,.016f,.025f,.84f), Right - TextWidth - 22 * Unit, Bottom - 6 * Unit,
+             TextWidth + 22 * Unit, TextHeight + 12 * Unit);
+    DrawRect(Red, Right - 3 * Unit, Bottom - 6 * Unit, 3 * Unit, TextHeight + 12 * Unit);
+    DrawText(PartnerLabel, FLinearColor::White, Right - TextWidth - 12 * Unit, Bottom, SmallFont, Unit);
     FString Label;
     FLinearColor Color = FLinearColor::White;
     switch (Fighter->GetDrillCue())

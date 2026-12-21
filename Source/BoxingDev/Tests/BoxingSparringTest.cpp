@@ -57,6 +57,8 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
     };
     CheckBinding(TEXT("Block"), EKeys::Gamepad_RightTrigger);
     CheckBinding(TEXT("Block"), EKeys::F);
+    CheckBinding(TEXT("PartnerFootwork"), EKeys::Gamepad_DPad_Up);
+    CheckBinding(TEXT("PartnerFootwork"), EKeys::P);
     CheckBinding(TEXT("SwitchStance"), EKeys::Gamepad_DPad_Down);
     CheckBinding(TEXT("Jab"), EKeys::Gamepad_FaceButton_Left);
     CheckBinding(TEXT("RearStraight"), EKeys::Gamepad_FaceButton_Top);
@@ -86,6 +88,9 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             return false;
         }
         Boxer->SetOpponent(Partner);
+        TestTrue(TEXT("Partner starts mobile"), Boxer->IsPartnerMoving());
+        Boxer->TogglePartnerFootwork(); // Isolate the existing fixed-distance cases.
+        TestFalse(TEXT("Stationary drill remains available"), Boxer->IsPartnerMoving());
         const FVector2D Neutral = FVector2D::ZeroVector;
         auto Advance = [Boxer, Rate](float Seconds, FVector2D Lean, FVector2D Step = FVector2D::ZeroVector)
         {
@@ -115,6 +120,30 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             }
         }
 
+        // Match actual section boundaries, independently of the joint solver.
+        auto CheckSeams = [this](const UBoxerRig* Rig)
+        {
+            auto* Torso = Rig->Parts[1].Get();
+            const auto& Vertices = Torso->GetProcMeshSection(0)->ProcVertexBuffer;
+            for (int32 ArmIndex : {7,13})
+            {
+                auto* Arm = Rig->Parts[ArmIndex].Get();
+                const auto& Sleeve = Arm->GetProcMeshSection(0)->ProcVertexBuffer;
+                bool bJoined = true;
+                for (int32 I = 0; I < 16; ++I)
+                {
+                    const FVector P = Arm->GetComponentTransform().TransformPosition(Sleeve[I].Position);
+                    const FVector Q = Torso->GetComponentTransform().InverseTransformPosition(P);
+                    bJoined &= Vertices.ContainsByPredicate([&Q](const FProcMeshVertex& V)
+                    {
+                        return V.Position.Equals(Q, .01);
+                    });
+                }
+                TestTrue(TEXT("All shoulder seam vertices stay on the torso"), bJoined);
+            }
+        };
+        CheckSeams(Boxer->Rig);
+        CheckSeams(Partner->Rig);
         const FVector InitialRear = Boxer->RearGlove->GetRelativeLocation();
         const FVector InitialLead = Boxer->LeadGlove->GetRelativeLocation();
         const FVector RestHead = Partner->Head->GetRelativeLocation();
@@ -157,6 +186,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             TestTrue(Case + TEXT(" physical glove tracks contact target"),
                 Boxer->Rig->GetComponentTransform().TransformPosition(Boxer->Rig->Bones.Pose[Fist].GetLocation())
                     .Equals(Boxer->ActiveGlove()->GetComponentLocation(), .01));
+            CheckSeams(Boxer->Rig);
             const FVector Recoil = Partner->Head->GetRelativeLocation() - RestHead;
             const bool bRight = IsRearPunch(Expected) != Boxer->Rig->IsSouthpaw();
             if (bBody)
@@ -482,6 +512,59 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Steering and guard recover"), Boxer->PunchTime < 0.f &&
             Boxer->FootVelocity.Size2D() > 120 && !Aim.Equals(Boxer->GetActorRotation(), 1.) &&
             Boxer->LeadGlove->GetRelativeLocation().Equals(FVector(31, -14, 38)));
+
+        // Start a fresh range drill so none of the earlier cue timing is reused.
+        auto* Blue = World->SpawnActor<ABoxingFighter>(FVector(-105,0,3000), FRotator::ZeroRotator);
+        auto* Red = World->SpawnActor<ABoxingFighter>(FVector(105,0,3000), FRotator(0,180,0));
+        ON_SCOPE_EXIT
+        {
+            if (Blue) Blue->Destroy();
+            if (Red) Red->Destroy();
+        };
+        if (!Blue || !Red)
+        {
+            AddError(TEXT("Could not spawn mobile drill"));
+            return false;
+        }
+        Blue->SetOpponent(Red);
+        auto Run = [&](float Seconds, FVector2D Lean = FVector2D::ZeroVector)
+        {
+            const int32 Frames = FMath::CeilToInt(Seconds * Rate);
+            for (int32 I = 0; I < Frames; ++I)
+            {
+                Blue->AdvanceDrill(Seconds / Frames, Neutral, Lean);
+            }
+        };
+        const FVector StartBoot = Red->Rig->Feet[1];
+        Run(.12f);
+        TestTrue(TEXT("Partner takes a planted step toward range"),
+            Red->GetActorLocation().X < 105 && Red->Rig->Feet[1].Equals(StartBoot,.1));
+        Run(1.55f);
+        TestTrue(TEXT("Partner closes distance then circles"),
+            Blue->GetDistanceTo(Red) < 110 && FMath::Abs(Red->GetActorLocation().Y) > 8);
+        const FVector Fixed = Red->GetActorLocation();
+        Blue->TogglePartnerFootwork();
+        Run(.24f);
+        TestTrue(TEXT("Fixed mode stops movement without teleporting"), Fixed.Equals(Red->GetActorLocation(),.01));
+        Blue->TogglePartnerFootwork();
+        Blue->PartnerTime = -.28f;
+        Run(.36f);
+        const FVector Committed = Red->GetActorLocation();
+        Run(.68f, FVector2D(0,1));
+        TestTrue(TEXT("Partner plants through jab"), Committed.Equals(Red->GetActorLocation(), .01));
+        TestTrue(TEXT("Slipping moving partner opens counter"), Blue->CounterRemaining > 0);
+        Run(.38f);
+        TestTrue(TEXT("Partner stays in reach during counter"), Committed.Equals(Red->GetActorLocation(), .01));
+        const double Before = Blue->GetDistanceTo(Red);
+        Run(.43f);
+        TestTrue(TEXT("Partner takes a back step on reset"), Blue->GetDistanceTo(Red) > Before + 5);
+        Blue->SetActorLocation(FVector(164,256,3000));
+        Red->SetActorLocation(FVector(264,256,3000));
+        Blue->PartnerTime = -1.5f;
+        Run(.45f);
+        TestTrue(TEXT("Partner circles away from the ropes"),
+            Red->GetActorLocation().Y < 250 && Red->GetActorLocation().X <= 264 &&
+            Blue->GetDistanceTo(Red) >= 75.99f);
     }
     return true;
 }

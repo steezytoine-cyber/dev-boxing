@@ -27,6 +27,7 @@ public:
     EDrillCue GetDrillCue() const;
     FString GetContactLabel() const;
     FString GetStanceLabel() const;
+    bool IsPartnerMoving() const { return bMobilePartner; }
     virtual void CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult) override;
 
 protected:
@@ -52,6 +53,8 @@ private:
     void UpdatePose();
     void AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
+    void TogglePartnerFootwork();
+    void MovePartner(float Dt);
     void AdvancePartner(float DeltaSeconds);
     void AdvancePlayerPunch(float DeltaSeconds);
     void ShowContact(FLinearColor Color, EBoxingPunch Punch, bool bBody, bool bSouthpaw, float Quality);
@@ -112,6 +115,9 @@ private:
 
     // Negative time is the guard interval before the next windup.
     float PartnerTime = -1.5f;
+    bool bMobilePartner = true;
+    float CircleSide = 1.f;
+    float BackStep = 0.f;
     enum class EExchange : uint8 { Jab, OneTwo, Body };
     EExchange Exchange = EExchange::Jab;
     bool bSecondShot = false;

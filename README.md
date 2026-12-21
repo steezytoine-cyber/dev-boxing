@@ -40,6 +40,7 @@ use **Platforms → Windows → Package Project** from the Windows editor.
 | Body shot | Hold L1 with any punch | Hold left Shift |
 | One-two | Square then Triangle | Space then J |
 | Switch stance | D-pad Down | V |
+| Switch between moving and fixed partner | D-pad Up | P |
 | High guard | Hold R2 | Hold F |
 | Body guard | Hold L1 + R2 | Hold left Shift + F |
 
@@ -72,7 +73,17 @@ as the hook comes back. Watch the rear uppercut rise toward the head.
 Switch stance and repeat. The hands should reverse while the buttons stay
 the same. A follow-up uses the other hand and only one can be queued at a time.
 
-## Footwork and jabs
+## Distance and footwork
+
+**Moving partner** starts by default. Red closes space, circles between
+exchanges and steps back on reset. Watch the red boots plant before the
+punch. A slip buys a short opening before the partner moves again.
+Back away and let red close the gap, then step to the side during the tell.
+Near the ropes, the partner tries to turn back toward open space.
+
+Press D-pad Up or P for **Fixed partner**. Red stops at the current position
+and continues throwing from there when in range. Use this to compare the
+same punch from both stances. Switch back to resume footwork.
 
 Start with a short left-stick tap, then hold it to take several steps. Watch
 the support boot stay planted as the other foot moves. Forward steps build
@@ -85,10 +96,10 @@ the upper body independently. The ringside camera follows the midpoint and
 pulls back as the gap opens.
 
 Both corners use a 24-bone runtime reference skeleton with separate
-clavicle, wrist, glove and toe transforms. The procedural training meshes
-have different head profiles, shoulder widths and outfits. This is an
-initial rig, with the final skinned character still ahead. Each sleeve and pant leg deforms
-around its joint as the limbs reach the planted boots and glove targets.
+clavicle, wrist, glove and toe transforms. Blue wears a sleeveless top
+to expose the shoulder and elbow motion. Red wears a long-sleeved top.
+Watch the moving seams at the shoulder, the elbow path and the heel
+lifting around a planted toe. Both are procedural training models.
 Final character art, damage effects and fight audio are still ahead.
 
 ## Reading contact
@@ -144,7 +155,8 @@ The Intel Mac build and headless Unreal test passed with Unreal Engine 5.5.4
 and Xcode 16.4. The test `BoxingDev.Sparring.JabAndCounter` checks movement,
 foot planting, rear-foot pivot, six punches to both targets, uppercut button
 pairs, one-two contact and counter timing at simulated frame rates of 15, 30,
-60 and 120 FPS. The test repeats the punch tree in both stances. Its motion
+60 and 120 FPS. The test checks shoulder seams in both stances, then
+exercises approach, circling, planting, counter timing and retreat. Its motion
 log reports time from the first input to each contact, sampled overlap of
 the returning jab and starting straight, and maximum glove travel per frame.
 These are simulation measurements. Use the controller drill above to judge
