@@ -1,0 +1,30 @@
+#!/bin/zsh
+set -eu
+
+project_dir=${0:A:h}
+engine_dir=${BOXING_UNREAL_DIR:-/Users/Shared/Epic Games/UE_5.5}
+archive_dir="$project_dir/Saved/Packaged"
+game_app="$archive_dir/Mac/BoxingDev.app"
+
+case "${1:-}" in
+    --refresh)
+        export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+        "$engine_dir/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+            -project="$project_dir/BoxingDev.uproject" -target=BoxingDev \
+            -platform=Mac -clientconfig=Development -architecture=x86_64 \
+            -build -cook -stage -pak -package -archive -archivedirectory="$archive_dir" \
+            -unattended -nop4 -utf8output -ubtargs="-MaxParallelActions=2"
+        ;;
+    '') ;;
+    *)
+        print -u2 'Usage: ./play-boxing [--refresh]'
+        exit 2
+        ;;
+esac
+
+if [[ ! -d "$game_app" ]]; then
+    print -u2 'Packaged game missing. Run ./play-boxing --refresh to build it.'
+    exit 1
+fi
+
+/usr/bin/open -a "$game_app" --args -nosplash -windowed -ResX=1280 -ResY=720

@@ -9,6 +9,17 @@ Use Unreal Engine 5.5 with a compatible full Xcode installation on macOS.
 Open BoxingDev.uproject, build the BoxingDevEditor module if prompted, and choose
 Play in the editor. The startup level is empty until play starts.
 
+On this Intel Mac, run `./play-boxing` from the project directory to start the
+packaged game with the editor closed. Run `./play-boxing --refresh` after changes
+to build, package and launch an updated copy. The generated app lives under
+`Saved/Packaged` and can also be opened from Finder.
+
+For Windows, install Unreal Engine 5.5.4 and Visual Studio 2022 with the
+**Game development with C++** workload and a Windows SDK. Clone this private
+repository using your GitHub account, open `BoxingDev.uproject`, build the
+project module if prompted, and select **Play**. For a standalone Windows build,
+use **Platforms → Windows → Package Project** from the Windows editor.
+
 | Action | DualSense | Keyboard |
 | --- | --- | --- |
 | Step around the ring | Left stick | WASD |
