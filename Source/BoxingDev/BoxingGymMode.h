@@ -12,7 +12,8 @@ class UBoxerRig;
 
 enum class EDrillCue : uint8
 {
-    None, StepCloser, Slip, CounterNow, TookJab, Landed, StraightLanded, HookLanded, UppercutLanded, OneTwo, CounterLanded, Missed
+    None, StepCloser, Slip, OneTwoIncoming, StraightIncoming, BodyIncoming, BlockedHigh,
+    BlockedLow, TookStraight, TookBody, CounterNow, TookJab, Landed, StraightLanded, HookLanded, UppercutLanded, OneTwo, CounterLanded, Missed
 };
 
 UCLASS()
@@ -36,6 +37,10 @@ protected:
 private:
     friend class FBoxingSparringTest;
 
+    void SetBlocking(bool bHeld);
+    void AdvanceGuard(float Dt);
+    bool CatchOnGuard(USceneComponent* Glove, const FVector& Goal, bool bBody);
+    void RecordFrame();
     void SwitchStance();
     void BlendGuard();
     void SetBodyHeld(bool bHeld);
@@ -107,6 +112,20 @@ private:
 
     // Negative time is the guard interval before the next windup.
     float PartnerTime = -1.5f;
+    enum class EExchange : uint8 { Jab, OneTwo, Body };
+    EExchange Exchange = EExchange::Jab;
+    bool bSecondShot = false;
+    bool bBlocking = false;
+    float HighGuard = 0.f;
+    float LowGuard = 0.f;
+    float GuardKick = 0.f;
+    bool bPunchFromGuard = false;
+    FVector RaisedLead = FVector::ZeroVector;
+    FVector RaisedRear = FVector::ZeroVector;
+    bool bMeasureFrames = false;
+    double LastFrame = 0.;
+    double WarmupEnd = 0.;
+    TArray<double> FrameSamples;
     bool bPartnerConnected = false;
     float CounterRemaining = 0.f;
     EDrillCue LastResult = EDrillCue::None;

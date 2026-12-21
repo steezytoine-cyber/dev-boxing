@@ -1,7 +1,8 @@
 # BOXING DEV
 
 Offline Unreal Engine sparring drill. The gym and both fighters appear when play
-starts. You control the blue gloves. The red gloves throw one jab at a time.
+starts. You control the blue gloves. The red corner cycles through a jab,
+a one-two and a rear straight to the body.
 
 ## Run locally
 
@@ -39,6 +40,8 @@ use **Platforms → Windows → Package Project** from the Windows editor.
 | Body shot | Hold L1 with any punch | Hold left Shift |
 | One-two | Square then Triangle | Space then J |
 | Switch stance | D-pad Down | V |
+| High guard | Hold R2 | Hold F |
+| Body guard | Hold L1 + R2 | Hold left Shift + F |
 
 In orthodox, 1, 3 and 5 use the left hand. In southpaw, those punches use
 the right hand. The rear hand throws 2, 4 and 6 in either stance. Step,
@@ -81,8 +84,10 @@ and regains steering as the hand comes back. The right stick still controls
 the upper body independently. The ringside camera follows the midpoint and
 pulls back as the gap opens.
 
-Both corners use an original shared rig with different head profiles,
-shoulder widths and training outfits. Each sleeve and pant leg deforms
+Both corners use a 24-bone runtime reference skeleton with separate
+clavicle, wrist, glove and toe transforms. The procedural training meshes
+have different head profiles, shoulder widths and outfits. This is an
+initial rig, with the final skinned character still ahead. Each sleeve and pant leg deforms
 around its joint as the limbs reach the planted boots and glove targets.
 Final character art, damage effects and fight audio are still ahead.
 
@@ -99,7 +104,20 @@ The head you see is the target for the next punch. The short recoil blends
 with the current lean and has no effect on the input layout or the counter
 window. The reaction represents movement only. There is no damage meter yet.
 
-## Slip and counter
+## Guard, slip and counter
+
+1. On the first jab, hold R2 until **BLOCKED HIGH** appears. Your gloves
+   must come up before the punch reaches you. The stance panel shows the
+   guard level once it is ready.
+2. Hold R2 through both punches of **ONE-TWO**. Try slipping both on the
+   next cycle. The first miss alone gives no counter window.
+3. On **BODY SHOT**, keep R2 down and hold L1 to lower the gloves.
+   Release L1 to cover your head again. Switching levels takes about a
+   tenth of a second. High guard leaves the body open and vice versa.
+
+Throwing a punch opens the guard. Keep R2 held to cover again after
+recovery. L1 still sets the target of your own punches. A blocked shot
+lets you punch back normally. The counter bonus requires a miss.
 
 Start in range. Watch the red lead glove rise. On **SLIP**, push the right stick
 up or down to take your head off the line. On **COUNTER NOW**, release the stick
@@ -107,11 +125,15 @@ and throw a punch in range. A green flash on the partner's waistband confirms th
 landed. Gold means an ordinary punch landed. A red flash on your waistband
 means the partner caught you.
 
-The partner starts a jab every 2.5 seconds while in range. A miss gives you
-0.65 seconds to start a single counter. Stepping away can beat the jab, but you
+The partner starts an exchange every 2.5 seconds while in range. A miss
+on the last punch gives you 0.65 seconds to start a single counter. Stepping away can beat the jab, but you
 still need to be close enough to land your reply. Step back in to resume.
 
 The standalone Mac game caps the frame rate at 30 FPS to reduce load during local practice.
+To measure live play, append `-BoxingPerf` to the tester command. After a
+15-second warmup the game logs average FPS and median and 95th percentile
+frame times over consecutive 10-second intervals. Keep the game in the
+foreground for a representative reading.
 
 Unreal package extensions are assigned to Git LFS. Run `git lfs install` before
 adding binary assets.

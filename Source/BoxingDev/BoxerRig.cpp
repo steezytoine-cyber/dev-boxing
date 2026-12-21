@@ -369,6 +369,7 @@ void UBoxerRig::BuildProfile(bool bBeard)
 void UBoxerRig::SetRedCorner()
 {
     bRedCorner = true;
+    Bones.Reference = FReferenceSkeleton();
     BuildProfile(true);
     Tint(Kit, FLinearColor(.64f, .019f, .012f));
     Tint(Skin, FLinearColor(.59f, .30f, .17f));
@@ -484,20 +485,32 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
     const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(18 * Stance + Direction * ChestTurn + TwistBack));
     const FQuat RibRotation = FQuat::FindBetweenNormals(FVector::UpVector, Spine) * Twist;
     const FRotator HipRotation(0, 10 * Stance + Direction * HipTurn, 0);
-    Parts[Trunks]->SetRelativeLocationAndRotation(Hip, HipRotation);
+    using B = FBoxerSkeleton;
+    Bones.Set(B::Root, FTransform::Identity);
+    Bones.Set(B::Pelvis, FTransform(HipRotation, Hip));
+    Bones.Set(B::Spine, FTransform(FQuat::Slerp(HipRotation.Quaternion(), RibRotation, .5),
+                                   FMath::Lerp(Hip, Shoulder, .45)));
+    Bones.Set(B::Chest, FTransform(RibRotation, Shoulder));
+    Parts[Trunks]->SetRelativeTransform(Bones.Pose[B::Pelvis]);
     Parts[Chest]->SetRelativeTransform(FTransform(RibRotation, Hip,
         FVector(bRedCorner ? 1.03 : .96, bRedCorner ? 1.08 : .96, (Shoulder-Hip).Size()/43.)));
 
-    auto Link = [this](int32 Index, FVector Start, FVector End, double RestLength)
+    auto Segment = [](FVector Start, FVector End)
     {
-        const FVector Axis = End - Start;
-        const FQuat Rotation = FRotationMatrix::MakeFromZY(Axis, FVector::RightVector).ToQuat();
-        Parts[Index]->SetRelativeTransform(FTransform(Rotation, Start, FVector(1,1,Axis.Size()/RestLength)));
+        return FTransform(FRotationMatrix::MakeFromZY(End - Start, FVector::RightVector).ToQuat(), Start);
     };
-    Link(Neck, Shoulder, Head, 24);
-    Parts[Face]->SetRelativeLocationAndRotation(Head, Body.GetRotation() *
+    auto Fit = [this](int32 Part, int32 Bone, double Length, double Rest)
+    {
+        FTransform T = Bones.Pose[Bone];
+        T.SetScale3D(FVector(1, 1, Length / Rest));
+        Parts[Part]->SetRelativeTransform(T);
+    };
+    Bones.Set(B::Neck, Segment(Shoulder, Head));
+    Bones.Set(B::Head, FTransform(Body.GetRotation() *
         FRotator(-14 - 4 * Turn + 2 * Reaction.Z - Reaction.X, -5 * Stance + 2.5 * Reaction.Y,
-                 Reaction.Y * .9).Quaternion());
+                 Reaction.Y * .9).Quaternion(), Head));
+    Fit(Neck, B::Neck, (Head - Shoulder).Size(), 24);
+    Parts[Face]->SetRelativeTransform(Bones.Pose[B::Head]);
 
     for (int32 Side = 0; Side < 2; ++Side)
     {
@@ -514,11 +527,23 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
         const FVector Ankle = Sole + Boot.RotateVector(FVector(0, 0, 8));
         const FVector Socket = Hip + HipRotation.RotateVector(FVector(0, Sign * 9, 0));
         const FVector Knee = Joint(Socket, Ankle, FVector(1, Sign * (.45f - .38f * Pivot), 0), 43, 42);
+        const int32 Limb = Side * B::SideStride;
+        Bones.Set(B::ThighL + Limb, Segment(Socket, Knee));
+        Bones.Set(B::CalfL + Limb, Segment(Knee, Ankle));
+        Bones.Set(B::FootL + Limb, FTransform(Boot, Sole));
+        Bones.Attach(B::BallL + Limb, FTransform(Toe));
         FitCloth(Parts[LeadThigh + Offset], Joggers(), Socket, Knee, Ankle, 43, 42);
-        Link(LeadShin + Offset, Knee, Ankle, 42);
-        Parts[LeadBoot + Offset]->SetRelativeLocationAndRotation(Sole, Boot);
+        Fit(LeadShin + Offset, B::CalfL + Limb, (Ankle - Knee).Size(), 42);
+        Parts[LeadBoot + Offset]->SetRelativeTransform(Bones.Pose[B::FootL + Limb]);
 
-        const FVector Arm = Shoulder + RibRotation.RotateVector(FVector(0, Sign * (bRedCorner ? 21 : 18), 0));
+        // Clavicle rolls toward the chin on guard and protracts on extension.
+        const float Drive = bRearSide == bRear ? Push : 0.f;
+        const FVector& TargetHand = bRearSide ? RearHand : LeadHand;
+        const double Cover = FMath::SmoothStep(142., 153., TargetHand.Z) *
+            (1. - FMath::SmoothStep(26., 48., TargetHand.X));
+        Bones.Attach(B::ClavicleL + Limb, FTransform(FRotator(0, -Sign * (10 * Drive + 4 * Cover), 0),
+            FVector(1.5 * Drive, Sign * 4, 2.7 * Drive + 2.5 * Cover)));
+        const FVector Arm = Bones.Pose[B::ClavicleL + Limb].TransformPosition(FVector(0, Sign * (bRedCorner ? 17 : 14), 0));
         const FVector& Glove = bRearSide ? RearHand : LeadHand;
         const bool bPunchingArm = bRearSide == bRear;
         const float Flare = bPunchingArm && IsHookPunch(Punch) ? Push : 0.f;
@@ -526,10 +551,15 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
         const FVector Pole(-.16f - .45f * Tuck, Sign * (.32f + Flare - .19f * Tuck), -1 + .94f * Flare);
         const FVector Elbow = Joint(Arm, Glove, Pole, 31, 36);
         FitCloth(Parts[LeadUpperArm + Offset], Sleeve(), Arm, Elbow, Glove, 31, 36);
-        Link(LeadForearm + Offset, Elbow, Glove, 36);
+        Bones.Set(B::UpperArmL + Limb, Segment(Arm, Elbow));
+        Bones.Set(B::LowerArmL + Limb, Segment(Elbow, Glove));
+        Fit(LeadForearm + Offset, B::LowerArmL + Limb, (Glove - Elbow).Size(), 36);
         const FQuat Wrist = FRotationMatrix::MakeFromZY(Glove - Elbow, FVector::RightVector).ToQuat();
         const float Roll = bPunchingArm ? Sign * (IsUppercutPunch(Punch) ? -48.f : 65.f) * Extension : 0.f;
-        Parts[LeadMitt + Offset]->SetRelativeLocationAndRotation(Glove,
-            Wrist * FQuat(FVector::UpVector, FMath::DegreesToRadians(Roll)));
+        Bones.Set(B::HandL + Limb, FTransform(Wrist, Glove - Wrist.GetAxisZ() * 12.));
+        Bones.Attach(B::GloveL + Limb, FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(Roll)),
+                                                FVector(0,0,12)));
+        Parts[LeadMitt + Offset]->SetRelativeTransform(Bones.Pose[B::GloveL + Limb]);
     }
+    Bones.Bind();
 }

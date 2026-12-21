@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "BoxingPunch.h"
+#include "BoxerSkeleton.h"
 #include "Components/SceneComponent.h"
 #include "BoxerRig.generated.h"
 
@@ -45,6 +46,7 @@ private:
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> Belt;
 
+    FBoxerSkeleton Bones;
     void BuildProfile(bool bBeard);
     bool bRedCorner = false;
     FVector StancePoint(int32 Side) const;
