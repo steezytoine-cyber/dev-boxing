@@ -25,6 +25,7 @@ public:
     void SetOpponent(ABoxingFighter* Other);
     EDrillCue GetDrillCue() const;
     FString GetContactLabel() const;
+    FString GetStanceLabel() const;
     virtual void CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult) override;
 
 protected:
@@ -35,6 +36,8 @@ protected:
 private:
     friend class FBoxingSparringTest;
 
+    void SwitchStance();
+    void BlendGuard();
     void SetBodyHeld(bool bHeld);
     void PunchButton(EBoxingPunch Key, bool bPressed);
     void FlushPending();
@@ -73,6 +76,9 @@ private:
 
     FVector FootVelocity = FVector::ZeroVector;
     FVector ReachPosition = FVector::ZeroVector;
+    FVector ReturningHand = FVector::ZeroVector;
+    float TurnCarry = 0.f;
+    float CarryDip = 0.f;
     float Extension = 0.f;
 
     FVector2D Lean = FVector2D::ZeroVector;
@@ -83,6 +89,8 @@ private:
     EBoxingPunch Queued = EBoxingPunch::None;
     EBoxingPunch LastHit = EBoxingPunch::None;
     float ChordRemaining = 0.f;
+    bool bSwitchRequested = false;
+    bool bLastSouthpaw = false;
     bool bBodyHeld = false;
     bool bPendingBody = false;
     bool bQueuedBody = false;
@@ -124,6 +132,8 @@ protected:
     virtual void BeginPlay() override;
 
 private:
+    void BuildGym();
+
     UPROPERTY()
     TObjectPtr<ABoxingFighter> PracticePartner;
 };

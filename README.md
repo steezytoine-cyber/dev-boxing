@@ -9,10 +9,16 @@ Use Unreal Engine 5.5 with a compatible full Xcode installation on macOS.
 Open BoxingDev.uproject, build the BoxingDevEditor module if prompted, and choose
 Play in the editor. The startup level is empty until play starts.
 
-On this Intel Mac, run `./play-boxing` from the project directory to start the
-packaged game with the editor closed. Run `./play-boxing --refresh` after changes
-to build, package and launch an updated copy. The generated app lives under
-`Saved/Packaged` and can also be opened from Finder.
+For the current Intel Mac tester, build BoxingDevEditor and run this from
+the project directory to launch a small game window. Quit with Command-Q.
+
+```sh
+"/Users/Shared/Epic Games/UE_5.5/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$PWD/BoxingDev.uproject" -game -windowed -ResX=960 -ResY=540 -nosplash -NoLiveCoding
+```
+
+The separate `./play-boxing` shortcut launches the last packaged copy under
+`Saved/Packaged`. It can be older than the tester. Run `./play-boxing --refresh`
+to rebuild, package and launch that copy.
 
 For Windows, install Unreal Engine 5.5.4 and Visual Studio 2022 with the
 **Game development with C++** workload and a Windows SDK. Clone this private
@@ -26,12 +32,19 @@ use **Platforms → Windows → Package Project** from the Windows editor.
 | Lean and return to neutral | Right stick | Arrow keys |
 | 1 · Jab | Square | Space |
 | 2 · Rear straight | Triangle | J |
-| 3 · Left hook | X (Cross) | K |
-| 4 · Right hook | Circle | L |
-| 5 · Left uppercut | Square + X together | U |
-| 6 · Right uppercut | Triangle + Circle together | I |
+| 3 · Lead hook | X (Cross) | K |
+| 4 · Rear hook | Circle | L |
+| 5 · Lead uppercut | Square + X together | U |
+| 6 · Rear uppercut | Triangle + Circle together | I |
 | Body shot | Hold L1 with any punch | Hold left Shift |
 | One-two | Square then Triangle | Space then J |
+| Switch stance | D-pad Down | V |
+
+In orthodox, 1, 3 and 5 use the left hand. In southpaw, those punches use
+the right hand. The rear hand throws 2, 4 and 6 in either stance. Step,
+release the stick and switch after a punch. Watch the old lead foot step
+back and the new lead foot come forward. Repeat the same combination and
+check the hand and target in the hit cue.
 
 Press both uppercut buttons together. Either order works when the presses
 overlap within 45 milliseconds. Hooks and uppercuts have shorter reach, so
@@ -46,9 +59,15 @@ lead glove tuck in as the rear shoulder turns forward. Give the boxer time
 to recover. The straight takes a little longer than the jab.
 
 Tap Square then Triangle in quick succession. You can press Triangle while the
-jab is still going out. The boxer brings the jab back quickly and throws
-one straight. **ONE-TWO LANDED** means both punches connected. Getting
+jab is still going out. The rear shoulder starts driving forward while
+the jab returns. **ONE-TWO LANDED** means both punches connected. Getting
 caught between punches breaks the combination.
+
+Next try a **2–3–6**. Tap Triangle. As the straight comes back, hold L1
+and tap X for a body hook. Release L1 and press Triangle + Circle together
+as the hook comes back. Watch the rear uppercut rise toward the head.
+Switch stance and repeat. The hands should reverse while the buttons stay
+the same. A follow-up uses the other hand and only one can be queued at a time.
 
 ## Footwork and jabs
 
@@ -63,9 +82,9 @@ the upper body independently. The ringside camera follows the midpoint and
 pulls back as the gap opens.
 
 Both corners share an original articulated training model generated in Unreal.
-The limbs bend to reach the planted boots and the glove targets. The model is
-an early movement study. Final character art, damage effects and fight audio
-are still ahead.
+Each sleeve and pant leg deforms around its joint as the limbs reach the
+planted boots and the glove targets. These are still training models.
+Final character art, damage effects and fight audio are still ahead.
 
 ## Slip and counter
 
@@ -90,5 +109,8 @@ The Intel Mac build and headless Unreal test passed with Unreal Engine 5.5.4
 and Xcode 16.4. The test `BoxingDev.Sparring.JabAndCounter` checks movement,
 foot planting, rear-foot pivot, six punches to both targets, uppercut button
 pairs, one-two contact and counter timing at simulated frame rates of 15, 30,
-60 and 120 FPS. The new layout still needs a hands-on DualSense check. The Windows build has
-yet to be tested.
+60 and 120 FPS. The test repeats the punch tree in both stances. Its motion
+log reports time from the first input to each contact, sampled overlap of
+the returning jab and starting straight, and maximum glove travel per frame.
+These are simulation measurements. Use the controller drill above to judge
+how the transitions feel. The Windows build has yet to be tested.

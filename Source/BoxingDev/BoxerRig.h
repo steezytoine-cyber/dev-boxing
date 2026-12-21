@@ -18,11 +18,17 @@ class UBoxerRig : public USceneComponent
 public:
     void Build();
     void SetRedCorner();
+    void SwapFeet();
+    bool IsSouthpaw() const { return bSouthpaw; }
+    bool ChangingStance() const { return SwitchTime < SwitchDuration; }
+    bool FeetReady() const { return MovingFoot == INDEX_NONE && !ChangingStance(); }
+    float SwitchBlend() const { return FMath::SmoothStep(0.f, SwitchDuration, SwitchTime); }
+    FVector InStance(FVector Point) const;
     void SetImpactColor(FLinearColor Color);
     void Step(float DeltaSeconds, const FVector& WorldVelocity);
     void Pose(const FTransform& Body, const FVector& Head, const FVector& LeadHand,
               const FVector& RearHand, EBoxingPunch Punch, float Extension,
-              float Dip, float Impact, bool bBodyImpact);
+              float Dip, float Windup, float Impact, bool bBodyImpact);
 
 private:
     friend class FBoxingSparringTest;
@@ -40,6 +46,9 @@ private:
     TObjectPtr<UMaterialInstanceDynamic> Belt;
 
     FVector StancePoint(int32 Side) const;
+    static constexpr float SwitchDuration = .32f;
+    float SwitchTime = SwitchDuration;
+    bool bSouthpaw = false;
     FVector Feet[2];
     FVector LiftOff;
     FVector Landing;
