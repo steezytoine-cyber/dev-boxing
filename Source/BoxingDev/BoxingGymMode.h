@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BoxingPunch.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
@@ -11,7 +12,7 @@ class UBoxerRig;
 
 enum class EDrillCue : uint8
 {
-    None, StepCloser, Slip, CounterNow, TookJab, Landed, StraightLanded, OneTwo, CounterLanded, Missed
+    None, StepCloser, Slip, CounterNow, TookJab, Landed, StraightLanded, HookLanded, UppercutLanded, OneTwo, CounterLanded, Missed
 };
 
 UCLASS()
@@ -23,6 +24,7 @@ public:
     ABoxingFighter();
     void SetOpponent(ABoxingFighter* Other);
     EDrillCue GetDrillCue() const;
+    FString GetContactLabel() const;
     virtual void CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult) override;
 
 protected:
@@ -33,16 +35,18 @@ protected:
 private:
     friend class FBoxingSparringTest;
 
-    void StartJab();
-    void StartStraight();
-    void BeginPunch(bool bRear);
+    void SetBodyHeld(bool bHeld);
+    void PunchButton(EBoxingPunch Key, bool bPressed);
+    void FlushPending();
+    void RequestPunch(EBoxingPunch Punch, bool bBody);
+    void BeginPunch(EBoxingPunch Punch, bool bBody);
     USceneComponent* ActiveGlove() const;
     void UpdatePose();
     void AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void AdvancePartner(float DeltaSeconds);
     void AdvancePlayerPunch(float DeltaSeconds);
-    void ShowContact(FLinearColor Color);
+    void ShowContact(FLinearColor Color, bool bBody = false);
     void FadeContact(float DeltaSeconds);
     void ShowResult(EDrillCue Result);
 
@@ -74,8 +78,17 @@ private:
     FVector2D Lean = FVector2D::ZeroVector;
     float ContactTime = 0.f;
     float PunchTime = -1.f;
-    bool bRearStraight = false;
-    bool bStraightQueued = false;
+    EBoxingPunch CurrentPunch = EBoxingPunch::Jab;
+    EBoxingPunch Pending = EBoxingPunch::None;
+    EBoxingPunch Queued = EBoxingPunch::None;
+    EBoxingPunch LastHit = EBoxingPunch::None;
+    float ChordRemaining = 0.f;
+    bool bBodyHeld = false;
+    bool bPendingBody = false;
+    bool bQueuedBody = false;
+    bool bBodyPunch = false;
+    bool bBodyImpact = false;
+    bool bLastBody = false;
     float LinkRemaining = 0.f;
     bool bLinkedStraight = false;
     bool bPunchConnected = false;

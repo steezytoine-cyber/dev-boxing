@@ -261,18 +261,25 @@ void UBoxerRig::Step(float DeltaSeconds, const FVector& WorldVelocity)
 }
 
 void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector& LeadHand,
-                     const FVector& RearHand, float JabAmount, float StraightAmount, float Impact)
+                     const FVector& RearHand, EBoxingPunch Punch, float Extension,
+                     float Dip, float Impact, bool bBodyImpact)
 {
+    const float Lead = IsRearPunch(Punch) ? 0.f : Extension;
+    const float Rear = IsRearPunch(Punch) ? Extension : 0.f;
+    const float Hook = IsHookPunch(Punch) ? Extension : 0.f;
+    const float Upper = IsUppercutPunch(Punch) ? Extension : 0.f;
+    const float Fold = bBodyImpact ? Impact : 0.f;
     const float Sway = 1.6f * FMath::Sin(Breath);
     // The rear heel and hips start the turn before the punching shoulder comes through.
-    const float Drive = 1.f - FMath::Square(1.f - StraightAmount);
-    const FVector Hip(4 * JabAmount + 6 * Drive, -3 * Drive, 84 - 2 * Lift + Drive);
+    const float Drive = 1.f - FMath::Square(1.f - Rear);
+    const FVector Hip(4 * Lead + 6 * Drive, -3 * Drive, 84 - 2 * Lift + Drive - Dip * .8f);
     const FVector Shoulder = Body.TransformPosition(
-        FVector(4 + 5 * JabAmount + 9 * StraightAmount, -2 * Drive, 29 + Sway - Lift + 3 * StraightAmount));
+        FVector(4 + 5 * Lead + 9 * Rear, -2 * Drive, 29 + Sway - Lift + 3 * Rear + 3 * Upper - 5 * Fold));
     const FVector Spine = (Shoulder - Hip).GetSafeNormal();
-    const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(18.f + 32.f * JabAmount - 60.f * StraightAmount));
+    const float HookTurn = IsRearPunch(Punch) ? -Hook : Hook;
+    const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(18.f + 32.f * Lead - 60.f * Rear + 11.f * HookTurn));
     const FQuat RibRotation = FQuat::FindBetweenNormals(FVector::UpVector, Spine) * Twist;
-    const FRotator HipRotation(0, 10 + 11 * JabAmount - 35 * Drive, 0);
+    const FRotator HipRotation(0, 10 + 11 * Lead - 35 * Drive + 13 * HookTurn, 0);
     Parts[Trunks]->SetRelativeLocationAndRotation(Hip, HipRotation);
     Parts[Chest]->SetRelativeTransform(FTransform(RibRotation, Hip, FVector(1,1,(Shoulder-Hip).Size()/43.)));
 
@@ -284,29 +291,32 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
     };
     Link(Neck, Shoulder, Head, 24);
     Parts[Face]->SetRelativeLocationAndRotation(Head, Body.GetRotation() *
-        FRotator(-11 + Impact * 15, -5, 0).Quaternion());
+        FRotator(-11 + Impact * 15 - Fold * 26, -5, 0).Quaternion());
 
     for (int32 Side = 0; Side < 2; ++Side)
     {
         const int32 Offset = Side * SideStride;
         const float Sign = Side == 0 ? -1.f : 1.f;
         const FVector Plant = GetComponentTransform().InverseTransformPosition(Feet[Side]);
-        const float Pivot = Side == 1 ? Drive : 0.f;
+        const float Pivot = Side == 1 ? Drive : (Punch == EBoxingPunch::LeftHook ? .7f * Hook : 0.f);
         const FRotator Rest(0, Side == 0 ? -7.f : 32.f, 0);
-        const FRotator Boot(-15 * Pivot, Rest.Yaw - 34 * Pivot, 0);
+        const FRotator Boot(-15 * Pivot, Rest.Yaw - Sign * 34 * Pivot, 0);
         // Rotate around the toe so the heel lifts without sliding the forefoot.
         const FVector Toe(18, 0, 0);
         const FVector Sole = Plant + Rest.RotateVector(Toe) - Boot.RotateVector(Toe);
         const FVector Ankle = Sole + Boot.RotateVector(FVector(0, 0, 8));
         const FVector Socket = Hip + HipRotation.RotateVector(FVector(0, Sign * 9, 0));
-        const FVector Knee = Joint(Socket, Ankle, FVector(1, Sign * .45f - .38f * Pivot, 0), 43, 42);
+        const FVector Knee = Joint(Socket, Ankle, FVector(1, Sign * (.45f - .38f * Pivot), 0), 43, 42);
         Link(LeadThigh + Offset, Socket, Knee, 43);
         Link(LeadShin + Offset, Knee, Ankle, 42);
         Parts[LeadBoot + Offset]->SetRelativeLocationAndRotation(Sole, Boot);
 
         const FVector Arm = Shoulder + RibRotation.RotateVector(FVector(0, Sign * 19, 0));
         const FVector& Glove = Side == 0 ? LeadHand : RearHand;
-        const FVector Elbow = Joint(Arm, Glove, FVector(-.16f, Sign * .32f, -1), 31, 36);
+        const bool bPunchingArm = (Side == 1) == IsRearPunch(Punch);
+        const float Flare = bPunchingArm ? Hook : 0.f;
+        const FVector Pole(-.16f, Sign * (.32f + Flare), -1 + .94f * Flare);
+        const FVector Elbow = Joint(Arm, Glove, Pole, 31, 36);
         Link(LeadUpperArm + Offset, Arm, Elbow, 31);
         Link(LeadForearm + Offset, Elbow, Glove, 36);
         Parts[LeadMitt + Offset]->SetRelativeLocationAndRotation(Glove,

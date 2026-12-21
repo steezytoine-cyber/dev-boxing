@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BoxingPunch.h"
 #include "Components/SceneComponent.h"
 #include "BoxerRig.generated.h"
 
@@ -20,7 +21,8 @@ public:
     void SetImpactColor(FLinearColor Color);
     void Step(float DeltaSeconds, const FVector& WorldVelocity);
     void Pose(const FTransform& Body, const FVector& Head, const FVector& LeadHand,
-              const FVector& RearHand, float JabAmount, float StraightAmount, float Impact);
+              const FVector& RearHand, EBoxingPunch Punch, float Extension,
+              float Dip, float Impact, bool bBodyImpact);
 
 private:
     friend class FBoxingSparringTest;

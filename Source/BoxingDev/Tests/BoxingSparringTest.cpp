@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/InputSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 
@@ -35,6 +36,20 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Standalone Mac gym respects the frame budget"),
              GEngine->GetMaxFPS() > 0.f && GEngine->GetMaxFPS() <= 30.f);
 #endif
+
+    using EPunch = EBoxingPunch;
+    auto CheckBinding = [this](FName Action, const FKey& Key)
+    {
+        TArray<FInputActionKeyMapping> Mappings;
+        UInputSettings::GetInputSettings()->GetActionMappingByName(Action, Mappings);
+        TestTrue(FString::Printf(TEXT("%s uses %s"), *Action.ToString(), *Key.ToString()),
+            Mappings.ContainsByPredicate([&Key](const FInputActionKeyMapping& Map) { return Map.Key == Key; }));
+    };
+    CheckBinding(TEXT("Jab"), EKeys::Gamepad_FaceButton_Left);
+    CheckBinding(TEXT("RearStraight"), EKeys::Gamepad_FaceButton_Top);
+    CheckBinding(TEXT("LeftHook"), EKeys::Gamepad_FaceButton_Bottom);
+    CheckBinding(TEXT("RightHook"), EKeys::Gamepad_FaceButton_Right);
+    CheckBinding(TEXT("BodyShot"), EKeys::Gamepad_LeftShoulder);
 
     // Exercise the actual pawn transforms and contact sweeps without moving the live pair.
     for (int32 Rate : {15, 30, 60, 120})
@@ -81,6 +96,62 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
 
         const FVector RearGuard = Boxer->RearGlove->GetRelativeLocation();
         const FVector LeadGuard = Boxer->LeadGlove->GetRelativeLocation();
+        // Hold the partner in guard while checking chord order, height and recovery.
+        Boxer->PartnerTime = -45.f;
+        auto Throw = [&](EPunch First, EPunch Second, EPunch Expected, bool bBody)
+        {
+            const FString Case = FString::Printf(TEXT("Punch %d %s"), static_cast<int32>(Expected),
+                bBody ? TEXT("body") : TEXT("head"));
+            Boxer->SetBodyHeld(bBody);
+            Boxer->PunchButton(First, true);
+            Advance(.03f, Neutral);
+            if (Second != EPunch::None)
+            {
+                Boxer->PunchButton(Second, true);
+                Boxer->PunchButton(Second, false);
+            }
+            Boxer->SetBodyHeld(false);
+            Advance(.26f, Neutral);
+            Boxer->PunchButton(First, false);
+            TestTrue(Case + TEXT(" scored with the intended hand and target"),
+                Boxer->bPunchConnected && Boxer->LastHit == Expected && Boxer->bLastBody == bBody &&
+                Partner->bBodyImpact == bBody && Boxer->GetContactLabel().Contains(bBody ? TEXT("BODY") : TEXT("HEAD")));
+            const double Height = Boxer->ActiveGlove()->GetComponentLocation().Z - Boxer->GetActorLocation().Z;
+            TestTrue(Case + TEXT(" glove height"), bBody ? Height < 135 : Height > 135);
+            Advance(.38f, Neutral);
+            TestTrue(Case + TEXT(" returned to guard without extra punch"),
+                Boxer->PunchTime < 0.f && Boxer->Queued == EPunch::None && Boxer->Pending == EPunch::None &&
+                Boxer->LeadGlove->GetRelativeLocation().Equals(LeadGuard, .01) &&
+                Boxer->RearGlove->GetRelativeLocation().Equals(RearGuard, .01));
+        };
+        for (bool bBody : {false, true})
+        {
+            for (EPunch Key : {EPunch::Jab, EPunch::Straight, EPunch::LeftHook, EPunch::RightHook})
+            {
+                Throw(Key, EPunch::None, Key, bBody);
+            }
+            Throw(EPunch::Jab, EPunch::LeftHook, EPunch::LeftUppercut, bBody);
+            Throw(EPunch::LeftHook, EPunch::Jab, EPunch::LeftUppercut, bBody);
+            Throw(EPunch::Straight, EPunch::RightHook, EPunch::RightUppercut, bBody);
+            Throw(EPunch::RightHook, EPunch::Straight, EPunch::RightUppercut, bBody);
+        }
+
+        // Opposite hands can be pressed within the chord window to queue a mixed-height one-two.
+        Boxer->PunchButton(EPunch::Jab, true);
+        Advance(.02f, Neutral);
+        Boxer->SetBodyHeld(true);
+        Boxer->PunchButton(EPunch::Straight, true);
+        Boxer->PunchButton(EPunch::Jab, false);
+        Boxer->PunchButton(EPunch::Straight, false);
+        Boxer->SetBodyHeld(false);
+        Advance(.15f, Neutral);
+        TestTrue(TEXT("Square still jabs to head"), Boxer->LastHit == EPunch::Jab && !Boxer->bLastBody);
+        Advance(.32f, Neutral);
+        TestTrue(TEXT("Triangle finishes the one-two downstairs"),
+            Boxer->GetDrillCue() == EDrillCue::OneTwo && Boxer->bLastBody);
+        Advance(.4f, Neutral);
+        Boxer->PartnerTime = -1.5f;
+
         const auto* RearBoot = Boxer->Rig->Parts.FindByPredicate([Boxer](const auto& Part)
         {
             return Part->GetComponentLocation().Equals(Boxer->Rig->Feet[1], .01);
@@ -91,7 +162,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         }
         const FVector Toe(18, 0, 0);
         const FTransform Rest = (*RearBoot)->GetComponentTransform();
-        Boxer->StartStraight();
+        Boxer->RequestPunch(EPunch::Straight, false);
         Advance(.18f, Neutral);
         TestTrue(TEXT("Rear straight connects"), Boxer->GetDrillCue() == EDrillCue::StraightLanded);
         TestEqual(TEXT("Rear glove stops at the head"),
@@ -102,26 +173,27 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             Pivot.TransformPosition(Toe).Equals(Rest.TransformPosition(Toe), .01) &&
             Pivot.GetLocation().Z > Rest.GetLocation().Z + 3.);
         TestTrue(TEXT("Lead glove protects the cheek"), Boxer->LeadGlove->GetRelativeLocation().Z > LeadGuard.Z);
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(.18f, Neutral);
-        Boxer->StartJab();
-        TestTrue(TEXT("Straight recovery prevents an immediate jab"), Boxer->bRearStraight && Boxer->PunchTime > .3f);
+        TestTrue(TEXT("Straight recovery prevents an immediate jab"),
+            Boxer->CurrentPunch == EPunch::Straight && Boxer->PunchTime > .3f);
         Advance(.15f, Neutral);
         TestTrue(TEXT("Hands and rear foot recover"), Boxer->PunchTime < 0.f &&
             Boxer->LeadGlove->GetRelativeLocation().Equals(LeadGuard, .01) &&
             Boxer->RearGlove->GetRelativeLocation().Equals(RearGuard, .01) &&
             (*RearBoot)->GetComponentTransform().Equals(Rest, .01));
 
-        Boxer->StartJab();
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(.06f, Neutral);
-        Boxer->StartStraight();
-        Boxer->StartStraight();
+        Boxer->RequestPunch(EPunch::Straight, false);
+        Boxer->RequestPunch(EPunch::Straight, false);
         Advance(.11f, Neutral);
         TestTrue(TEXT("Jab reaches first"), Boxer->GetDrillCue() == EDrillCue::Landed &&
             Boxer->RearGlove->GetRelativeLocation().Equals(RearGuard, .01));
         Advance(.29f, Neutral);
         TestTrue(TEXT("Two clean contacts score a one-two"), Boxer->GetDrillCue() == EDrillCue::OneTwo);
         Advance(.34f, Neutral);
-        TestTrue(TEXT("One follow-up per jab"), Boxer->PunchTime < 0.f && !Boxer->bStraightQueued);
+        TestTrue(TEXT("One follow-up per jab"), Boxer->PunchTime < 0.f && Boxer->Queued == EPunch::None);
 
         // The opening exchange above uses 1.31 seconds of the original drill clock.
         Advance(.49f, Neutral);
@@ -135,33 +207,33 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Advance(1.7f, Neutral);
         Advance(0.4f, FVector2D(0, 1));
         TestTrue(TEXT("Slip opens a counter"), Boxer->GetDrillCue() == EDrillCue::CounterNow);
-        Boxer->StartJab();
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Return to center and counter"), Boxer->GetDrillCue() == EDrillCue::CounterLanded);
         Advance(0.21f, Neutral);
-        Boxer->StartJab();
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Only one counter per miss"), Boxer->GetDrillCue() == EDrillCue::Landed);
 
         Advance(1.59f, Neutral);
         Advance(0.4f, FVector2D(0, -1));
         TestTrue(TEXT("Opposite slip works"), Boxer->GetDrillCue() == EDrillCue::CounterNow);
-        Boxer->StartStraight();
+        Boxer->RequestPunch(EPunch::Straight, false);
         Advance(.2f, Neutral);
         TestTrue(TEXT("Rear straight can counter a slip"), Boxer->GetDrillCue() == EDrillCue::CounterLanded);
         Advance(.5f, Neutral);
-        Boxer->StartJab();
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Late jab is ordinary contact"), Boxer->GetDrillCue() == EDrillCue::Landed);
 
         Advance(1.25f, Neutral);
         Advance(0.4f, Neutral, FVector2D(-1, 0));
         TestTrue(TEXT("Step back avoids the committed jab"), Boxer->GetDrillCue() == EDrillCue::CounterNow);
-        Boxer->StartJab();
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Counter still requires reach"), Boxer->GetDrillCue() == EDrillCue::Missed);
         Advance(.22f, Neutral);
-        Boxer->StartStraight();
+        Boxer->RequestPunch(EPunch::Straight, false);
         Advance(.2f, Neutral);
         TestTrue(TEXT("A long straight can still fall short"),
             !Boxer->bPunchConnected && Boxer->GetDrillCue() == EDrillCue::Missed);
@@ -170,7 +242,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Advance(0.4f, Neutral, FVector2D(1, 0));
         Advance(1.7f, Neutral);
         TestTrue(TEXT("Stepping in restarts the drill"), Boxer->GetDrillCue() == EDrillCue::Slip);
-        Boxer->StartJab();
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Early jab earns no counter"), Boxer->bPunchConnected && !Boxer->bCounterAttempt);
 
@@ -193,7 +265,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
 
         const FVector Planted = Boxer->GetActorLocation();
         const FRotator Aim = Boxer->GetActorRotation();
-        Boxer->StartJab();
+        Boxer->RequestPunch(EPunch::Jab, false);
         Advance(.1f, Neutral, SideStep);
         TestTrue(TEXT("Jab commits to its line and limits lateral travel"),
             Aim.Equals(Boxer->GetActorRotation(), .01) &&
