@@ -71,6 +71,25 @@ struct FContours
               {0, Depth, Width}, {.72f*Height, .7f*Depth, .7f*Width}, {Height, .05f, .05f}}, Center);
     }
 
+    // Bake shallow diagonal folds into the cut once. The normals then travel
+    // with the same joint frames as the cloth, including during stance swaps.
+    void Crease(double Size)
+    {
+        for (FVector& Point : Points)
+        {
+            const double Angle = FMath::Atan2(Point.Y, Point.X);
+            const double Pleat = FMath::Sin(5 * Angle + .19 * Point.Z)
+                + .55 * FMath::Sin(3 * Angle - .42 * Point.Z);
+            Point += Point.GetSafeNormal2D() * (Size * Pleat);
+        }
+        for (int32 I = Segments; I < Points.Num() - Segments; ++I)
+        {
+            const int32 Row = I - I % Segments;
+            const FVector Across = Points[Row + (I+1)%Segments] - Points[Row + (I+Segments-1)%Segments];
+            Normals[I] = FVector::CrossProduct(Across, Points[I+Segments] - Points[I-Segments]).GetSafeNormal();
+        }
+    }
+
     void CreateSection(UProceduralMeshComponent* Part, UMaterialInterface* Material) const
     {
         const int32 Section = Part->GetNumSections();
@@ -98,6 +117,7 @@ const FContours& Sleeve()
             {14,8.5f,8.5f}, {20,7.5f,7.5f}, {23,8,8}, {25,7,7}, {28,7.3f,7.3f},
             {31,7,7}, {34,7.2f,7.2f}, {38,7.6f,7.6f}, {44,7,7}, {48,6.2f,6.2f},
             {50,6.6f,6.6f}, {52,5,5}, {54,4.7f,4.7f}});
+        Cloth.Crease(.35);
         return Cloth;
     }();
     return Fit;
@@ -112,6 +132,7 @@ const FContours& Joggers()
             {30,9.4f,9.1f}, {34,9.6f,9.2f}, {37,8,8}, {40,8.7f,8.7f}, {43,8.3f,8.3f},
             {46,8,8}, {49,8.6f,8.6f}, {56,8.4f,8.4f}, {66,7.1f,7.1f},
             {70,6.4f,6.4f}, {72,7,7}, {75,5.8f,5.8f}, {78,5.3f,5.3f}});
+        Cloth.Crease(.42);
         return Cloth;
     }();
     return Fit;
@@ -169,9 +190,9 @@ void UBoxerRig::Build()
         return Material;
     };
     Skin = Paint(FLinearColor(.34f, .135f, .068f));
-    Kit = Paint(FLinearColor(.018f, .13f, .75f));
+    Kit = Paint(FLinearColor(.01f, .085f, .52f));
     Belt = Paint(FLinearColor(.93f, .84f, .64f));
-    auto* Ink = Paint(FLinearColor(.012f, .009f, .011f));
+    auto* Binding = Paint(FLinearColor(.012f, .017f, .026f));
     auto* Ivory = Paint(FLinearColor(.88f, .83f, .70f));
     auto* Leather = Paint(FLinearColor(.022f, .028f, .045f));
 
@@ -197,7 +218,10 @@ void UBoxerRig::Build()
     Shape.Loft({{9,14,18}, {12,14.4f,18.3f}, {15,16,19,-1}, {18,15,18},
                 {21,15.4f,18.3f}, {25,14,18}, {35,15,21}, {42,15,23},
                 {46,13,22,-1}, {50,10,16,-1}, {53,7,9}});
-    Shape.Oval(FVector(-13,0,40), 6,16,12);
+    Shape.Crease(.5);
+    // Folded hood tapers into the back rather than floating above the neck.
+    Shape.Loft({{28,1,3,-14}, {34,4,10,-14}, {42,6,15,-13},
+                {46,7,16,-11}, {50,6,14,-9}, {53,4,10,-7}});
     Shape.Oval(FVector(-8,0,49), 9,17,6);
     for (float Sign : {-1.f, 1.f})
     {
@@ -205,6 +229,10 @@ void UBoxerRig::Build()
         Shape.Oval(FVector(1,Sign*10,49), 10,6,5);
     }
     Shape.Finish(Parts[Chest], Fleece);
+    // Double welt on the hem and a contrasting hood lining.
+    Shape.Loft({{10,14.4f,18.4f}, {11.5f,14.6f,18.6f}});
+    Shape.Loft({{47,7,16,-11}, {48.5f,7,15,-10}, {50,5,13,-9}});
+    Shape.Finish(Parts[Chest], Binding);
     for (float Sign : {-1.f, 1.f})
     {
         Shape.Loft({{35 + Sign*2,.45f,.45f,15}, {42,.45f,.45f,15},
@@ -219,23 +247,7 @@ void UBoxerRig::Build()
     Shape.Loft({{0,7,7}, {5,6,6}, {13,6,6}, {18,7,7}});
     Shape.Finish(Parts[Neck], Skin);
 
-    Shape.Loft({{-12,3,4,5}, {-10,6,7,3}, {-6,8,8,1}, {-1,9.8f,8.6f},
-                {4,10,8.5f,-.5f}, {8,9,8,-1}, {11,6,6,-1}, {12,2,2,-1}});
-    Shape.Loft({{-4,1.5f,2,10}, {-3,2,2,10}, {2,.7f,1,9}});
-    for (float Sign : {-1.f, 1.f})
-    {
-        Shape.Oval(FVector(-1, Sign * 8.3, -1), 1.9f, 1.1f, 3.1f);
-    }
-    Shape.Finish(Parts[Face], Skin);
-    Shape.Loft({{3,9.7f,8.6f,-1}, {6,10.1f,9,-1}, {10,8,7.6f,-1}, {12,5,5,-1}, {13,1,1,-1}});
-    Shape.Loft({{-12.5f,3,4,5}, {-11,6,6.7f,3}, {-8,7.7f,7.8f,1.5f}});
-    for (float Sign : {-1.f, 1.f})
-    {
-        Shape.Oval(FVector(8.65, Sign * 3.8, 1.8), 1.1f, 2.6f, .55f);
-        Shape.Oval(FVector(8.9, Sign * 3.8, .2), .75f, 1.45f, .5f);
-    }
-    Shape.Oval(FVector(9, 0, -6), .65f, 2.6f, .42f);
-    Shape.Finish(Parts[Face], Ink);
+    BuildProfile(false);
 
     for (int32 Side = 0; Side < 2; ++Side)
     {
@@ -258,7 +270,13 @@ void UBoxerRig::Build()
         Sleeve().CreateSection(Parts[LeadUpperArm + Offset], Fleece);
         Shape.Loft({{19,5.8f,5.8f}, {23,5.6f,5.6f}, {27,5,5}});
         Shape.Finish(Parts[LeadForearm + Offset], Leather);
-        Shape.Loft({{-15,5.8f,5.8f}, {-14,6.4f,6.4f}, {-9,6.4f,6.4f}, {-7,6,6}});
+        // Bound leather cuff, contrasting wrist patch and rolled palm.
+        Shape.Loft({{-16,5.6f,5.6f}, {-15,6.6f,6.6f}, {-8,6.6f,6.6f}, {-7,6,6}});
+        Shape.Oval(FVector(-3,-Sign*3,-2), 4,5,5);
+        Shape.Finish(Parts[LeadMitt + Offset], Binding);
+        Shape.Loft({{-15,6.7f,6.7f}, {-14,6.8f,6.8f}});
+        Shape.Loft({{-9.5f,6.7f,6.7f}, {-8,6.7f,6.7f}});
+        Shape.Oval(FVector(0,Sign*6.5,-11.7), 3.6f,.6f,2.1f);
         Shape.Finish(Parts[LeadMitt + Offset], Ivory);
         Shape.Loft({{-10,5.8f,6}, {-5,8,7}, {1,10,9}, {6,9,8}, {9,6,6}, {10,2,2}});
         Shape.Oval(FVector(3, -Sign * 6, -2), 5.2f, 4.1f, 6.3f);
@@ -267,9 +285,92 @@ void UBoxerRig::Build()
     }
 }
 
+void UBoxerRig::BuildProfile(bool bBeard)
+{
+    auto* Mesh = Parts[Face].Get();
+    Mesh->ClearAllMeshSections();
+    auto* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    auto* Hair = UMaterialInstanceDynamic::Create(Base, this);
+    auto* Shadow = UMaterialInstanceDynamic::Create(Base, this);
+    auto* Eyes = UMaterialInstanceDynamic::Create(Base, this);
+    Tint(Hair, bBeard ? FLinearColor(.039f,.018f,.012f) : FLinearColor(.009f,.006f,.006f));
+    Tint(Shadow, bBeard ? FLinearColor(.24f,.08f,.042f) : FLinearColor(.11f,.032f,.018f));
+    Tint(Eyes, FLinearColor(.57f,.46f,.35f));
+
+    FContours Shape;
+    const float Jaw = bBeard ? 7.5f : 6.7f;
+    Shape.Loft({{-12,2.4f,3,6}, {-11,4.5f,5,4}, {-9,6.7f,Jaw,2},
+        {-5,8,8,1}, {-2,9.3f,8.5f}, {1,9.5f,8.4f,-.2f}, {3,10,8.6f,-.5f},
+        {6,9.5f,8,-1}, {9,8,7.3f,-1}, {11,6,5,-1}, {12,2,2,-1}});
+    Shape.Loft({{-4.2f,1,1.6f,10}, {-3,1.8f,1.9f,10.3f}, {1,1.1f,1,9.5f}, {3,.7f,.6f,9}});
+    for (float Sign : {-1.f,1.f})
+    {
+        Shape.Oval(FVector(-1,Sign*8.2,-1.4), 1.75f,1.35f,3.1f);
+        Shape.Oval(FVector(6.4,Sign*4.3,-2), 2.4f,2.7f,2.2f);
+        Shape.Oval(FVector(7.8,Sign*3.6,1.8), 1.85f,3,1);
+    }
+    Shape.Finish(Mesh, Skin);
+    for (float Sign : {-1.f,1.f})
+    {
+        Shape.Oval(FVector(-.7,Sign*9.35,-1.2), .93f,.35f,1.8f);
+        Shape.Oval(FVector(8.5,Sign*3.6,.15), 1,2.3f,.95f);
+        Shape.Oval(FVector(10.9,Sign*1.2,-3.9), .7f,.55f,.35f);
+    }
+    Shape.Oval(FVector(9,0,-6.4), .8f,3,.68f);
+    Shape.Finish(Mesh, Shadow);
+    for (float Sign : {-1.f,1.f})
+    {
+        Shape.Oval(FVector(8.85,Sign*3.5,.1), .8f,1.7f,.55f);
+    }
+    Shape.Finish(Mesh, Eyes);
+    for (float Sign : {-1.f,1.f})
+    {
+        Shape.Oval(FVector(8.5,Sign*3.6,1.6), 1.3f,2.55f,.54f);
+        Shape.Oval(FVector(9.5,Sign*3.2,.1), .48f,.73f,.57f);
+        Shape.Oval(FVector(1.6,Sign*8.2,2), 1.5f,.7f,3.7f);
+    }
+    Shape.Oval(FVector(9.6,0,-6.4), .38f,2.7f,.23f);
+    Shape.Loft({{-5,3.8f,4,-5}, {-1,5.8f,8,-4}, {3,7.8f,8.8f,-2.7f},
+        {6,9.9f,8.6f,-1}, {9,9.1f,7.9f,-1}, {12,6,6,-1}, {13,2,2,-1}});
+    if (bBeard)
+    {
+        // Swept ridges and a short beard framing the jaw.
+        for (int32 I = -3; I <= 3; ++I)
+        {
+            Shape.Oval(FVector(-.4, I * 1.9, 11 - I*I*.33), 8.3f,2.1f,3.3f);
+        }
+        Shape.Loft({{-14,2,3,5}, {-12,5.3f,6,4}, {-9,7.7f,8,2}, {-7,7,7.7f,2}});
+        Shape.Oval(FVector(9,0,-5.3), 1.1f,3.7f,.8f);
+        for (float Sign : {-1.f,1.f})
+        {
+            Shape.Oval(FVector(2,Sign*7.3,-5), 3,1.4f,5.4f);
+            Shape.Oval(FVector(6,Sign*5.5,-7.5), 2.3f,1.7f,3.1f);
+        }
+    }
+    else
+    {
+        // Staggered rows break up the outline of the short curls.
+        for (int32 Row = 0; Row < 3; ++Row)
+        {
+            const int32 Count = 19 - 5 * Row;
+            for (int32 I = 0; I < Count; ++I)
+            {
+                const float Angle = (I + .33f * Row) * 2.f * PI / Count;
+                const float R = 2.3f + .38f * FMath::Sin(I * 5.f + Row);
+                Shape.Oval(FVector(-1 + (8.5-Row*3) * FMath::Cos(Angle),
+                    (7.2-Row*2.5) * FMath::Sin(Angle), 8.5+Row*2.6+.48*FMath::Cos(3*Angle)),
+                    R,R,R*1.2f);
+            }
+        }
+    }
+    Shape.Finish(Mesh, Hair);
+}
+
 void UBoxerRig::SetRedCorner()
 {
-    Tint(Kit, FLinearColor(.74f, .036f, .02f));
+    bRedCorner = true;
+    BuildProfile(true);
+    Tint(Kit, FLinearColor(.64f, .019f, .012f));
     Tint(Skin, FLinearColor(.59f, .30f, .17f));
     Tint(CastChecked<UMaterialInstanceDynamic>(Parts[Chest]->GetMaterial(0)),
          FLinearColor(.62f, .56f, .45f));
@@ -355,15 +456,16 @@ void UBoxerRig::Step(float DeltaSeconds, const FVector& WorldVelocity)
 
 void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector& LeadHand,
                      const FVector& RearHand, EBoxingPunch Punch, float Extension,
-                     float Dip, float Windup, float Impact, bool bBodyImpact)
+                     float Dip, float Windup, const FVector& Reaction, bool bBodyImpact)
 {
     const bool bRear = IsRearPunch(Punch);
     const float Mirror = bSouthpaw ? -1.f : 1.f;
     const float Stance = Mirror * (2 * SwitchBlend() - 1);
     const float Hook = IsHookPunch(Punch) ? Extension : 0.f;
     const float Upper = IsUppercutPunch(Punch) ? Extension : 0.f;
-    const float Fold = bBodyImpact ? Impact : 0.f;
-    const float Sway = 1.2f * FMath::Sin(Breath);
+    const double Fold = bBodyImpact ? FMath::Max(0., -Reaction.Z / 9.) : 0.;
+    const double TwistBack = Reaction.Y * 1.4;
+    const float Sway = 1.2f * FMath::Sin(Breath + (bRedCorner ? 1.7f : 0.f));
     // Pivot first, transfer weight through the pelvis, then bring the shoulder through.
     const float Push = 1.f - FMath::Square(1.f - Extension);
     const float Turn = FMath::Lerp(Extension, Push, .42f);
@@ -373,16 +475,18 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
     const float ChestTurn = (bRear ? 60.f : 32.f) * Turn + 11 * Hook - 16 * Windup;
     const float Shift = MovingFoot == INDEX_NONE ? 0.f : (MovingFoot == 0 ? 1.f : -1.f) * Lift;
     const FVector Hip((bRear ? 6 : 4) * Push - 2 * Windup, 3 * Shift - Mirror * 3 * RearDrive,
-                      84 - 2 * Lift + RearDrive - Dip * .8f - 2 * Windup);
+                      84 - 2 * Lift + RearDrive - Dip * .8f - 2 * Windup - 4 * Fold);
     const FVector Shoulder = Body.TransformPosition(FVector(
-        6 + (bRear ? 9 : 5) * Turn + 3 * Upper - 3 * Windup, 2 * Shift - Mirror * 2 * RearDrive,
-        29 + Sway - Lift + 3 * RearDrive + 3 * Upper - 5 * Fold - 2 * Windup));
+        6 + (bRear ? 9 : 5) * Turn + 3 * Upper - 3 * Windup + Reaction.X * .53,
+        2 * Shift - Mirror * 2 * RearDrive + Reaction.Y * .42,
+        29 + Sway - Lift + 3 * RearDrive + 3 * Upper + Reaction.Z * .52 - 2 * Fold - 2 * Windup));
     const FVector Spine = (Shoulder - Hip).GetSafeNormal();
-    const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(18 * Stance + Direction * ChestTurn));
+    const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(18 * Stance + Direction * ChestTurn + TwistBack));
     const FQuat RibRotation = FQuat::FindBetweenNormals(FVector::UpVector, Spine) * Twist;
     const FRotator HipRotation(0, 10 * Stance + Direction * HipTurn, 0);
     Parts[Trunks]->SetRelativeLocationAndRotation(Hip, HipRotation);
-    Parts[Chest]->SetRelativeTransform(FTransform(RibRotation, Hip, FVector(1,1,(Shoulder-Hip).Size()/43.)));
+    Parts[Chest]->SetRelativeTransform(FTransform(RibRotation, Hip,
+        FVector(bRedCorner ? 1.03 : .96, bRedCorner ? 1.08 : .96, (Shoulder-Hip).Size()/43.)));
 
     auto Link = [this](int32 Index, FVector Start, FVector End, double RestLength)
     {
@@ -392,7 +496,8 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
     };
     Link(Neck, Shoulder, Head, 24);
     Parts[Face]->SetRelativeLocationAndRotation(Head, Body.GetRotation() *
-        FRotator(-12 - 4 * Turn + Impact * 15 - Fold * 26, -5 * Stance, 0).Quaternion());
+        FRotator(-14 - 4 * Turn + 2 * Reaction.Z - Reaction.X, -5 * Stance + 2.5 * Reaction.Y,
+                 Reaction.Y * .9).Quaternion());
 
     for (int32 Side = 0; Side < 2; ++Side)
     {
@@ -413,7 +518,7 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
         Link(LeadShin + Offset, Knee, Ankle, 42);
         Parts[LeadBoot + Offset]->SetRelativeLocationAndRotation(Sole, Boot);
 
-        const FVector Arm = Shoulder + RibRotation.RotateVector(FVector(0, Sign * 19, 0));
+        const FVector Arm = Shoulder + RibRotation.RotateVector(FVector(0, Sign * (bRedCorner ? 21 : 18), 0));
         const FVector& Glove = bRearSide ? RearHand : LeadHand;
         const bool bPunchingArm = bRearSide == bRear;
         const float Flare = bPunchingArm && IsHookPunch(Punch) ? Push : 0.f;

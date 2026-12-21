@@ -49,7 +49,7 @@ private:
     void MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D TargetLean);
     void AdvancePartner(float DeltaSeconds);
     void AdvancePlayerPunch(float DeltaSeconds);
-    void ShowContact(FLinearColor Color, bool bBody = false);
+    void ShowContact(FLinearColor Color, EBoxingPunch Punch, bool bBody, bool bSouthpaw, float Quality);
     void FadeContact(float DeltaSeconds);
     void ShowResult(EDrillCue Result);
 
@@ -83,6 +83,9 @@ private:
 
     FVector2D Lean = FVector2D::ZeroVector;
     float ContactTime = 0.f;
+    FVector ReactionStart = FVector::ZeroVector;
+    FVector ReactionPeak = FVector::ZeroVector;
+    FVector ContactNormal = FVector::ZeroVector;
     float PunchTime = -1.f;
     EBoxingPunch CurrentPunch = EBoxingPunch::Jab;
     EBoxingPunch Pending = EBoxingPunch::None;

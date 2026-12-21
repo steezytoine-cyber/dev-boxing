@@ -28,7 +28,7 @@ public:
     void Step(float DeltaSeconds, const FVector& WorldVelocity);
     void Pose(const FTransform& Body, const FVector& Head, const FVector& LeadHand,
               const FVector& RearHand, EBoxingPunch Punch, float Extension,
-              float Dip, float Windup, float Impact, bool bBodyImpact);
+              float Dip, float Windup, const FVector& Reaction, bool bBodyImpact);
 
 private:
     friend class FBoxingSparringTest;
@@ -45,6 +45,8 @@ private:
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> Belt;
 
+    void BuildProfile(bool bBeard);
+    bool bRedCorner = false;
     FVector StancePoint(int32 Side) const;
     static constexpr float SwitchDuration = .32f;
     float SwitchTime = SwitchDuration;

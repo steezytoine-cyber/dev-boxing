@@ -107,6 +107,18 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
 
         const FVector InitialRear = Boxer->RearGlove->GetRelativeLocation();
         const FVector InitialLead = Boxer->LeadGlove->GetRelativeLocation();
+        const FVector RestHead = Partner->Head->GetRelativeLocation();
+        TestTrue(TEXT("Corners have distinct training profiles"), Partner->Rig->bRedCorner && !Boxer->Rig->bRedCorner);
+        Partner->ShowContact(FLinearColor::White, EPunch::Straight, false, false, .1f);
+        TestTrue(TEXT("Contact starts without snapping the head"), Partner->Head->GetRelativeLocation().Equals(RestHead));
+        Advance(.078f, Neutral);
+        const double Graze = FVector::Distance(RestHead, Partner->Head->GetRelativeLocation());
+        Advance(.24f, Neutral);
+        Partner->ShowContact(FLinearColor::White, EPunch::Straight, false, false, 1.f);
+        Advance(.078f, Neutral);
+        TestTrue(TEXT("Clean contact moves the head farther than a graze"),
+            Graze > 0 && FVector::Distance(RestHead, Partner->Head->GetRelativeLocation()) > Graze * 1.75);
+        Advance(.24f, Neutral);
         // Hold the partner in guard while checking chord order, height and recovery.
         Boxer->PartnerTime = -45.f;
         auto Throw = [&](EPunch First, EPunch Second, EPunch Expected, bool bBody)
@@ -130,7 +142,26 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
                 Partner->bBodyImpact == bBody && Boxer->GetContactLabel().Contains(bBody ? TEXT("BODY") : TEXT("HEAD")));
             const double Height = Boxer->ActiveGlove()->GetComponentLocation().Z - Boxer->GetActorLocation().Z;
             TestTrue(Case + TEXT(" glove height"), bBody ? Height < 135 : Height > 135);
+            const FVector Recoil = Partner->Head->GetRelativeLocation() - RestHead;
+            const bool bRight = IsRearPunch(Expected) != Boxer->Rig->IsSouthpaw();
+            if (bBody)
+            {
+                TestTrue(Case + TEXT(" folds the torso"), Recoil.X > 0 && Recoil.Z < -1);
+            }
+            else if (IsHookPunch(Expected))
+            {
+                TestTrue(Case + TEXT(" turns away from the correct glove"), bRight ? Recoil.Y > 1 : Recoil.Y < -1);
+            }
+            else if (IsUppercutPunch(Expected))
+            {
+                TestTrue(Case + TEXT(" raises the chin"), Recoil.Z > 1 && Recoil.X < 0);
+            }
+            else
+            {
+                TestTrue(Case + TEXT(" recoils down the line"), Recoil.X < -1);
+            }
             Advance(.64f - Sample, Neutral);
+            TestTrue(Case + TEXT(" settles without drift"), Partner->Head->GetRelativeLocation().Equals(RestHead, .01));
             TestTrue(Case + TEXT(" returned to guard without extra punch"),
                 Boxer->PunchTime < 0.f && Boxer->Queued == EPunch::None && Boxer->Pending == EPunch::None &&
                 Boxer->LeadGlove->GetRelativeLocation().Equals(Boxer->Rig->InStance(InitialLead), .01) &&
@@ -336,6 +367,8 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Boxer->RequestPunch(EPunch::Jab, false);
         Advance(0.15f, Neutral);
         TestTrue(TEXT("Counter still requires reach"), Boxer->GetDrillCue() == EDrillCue::Missed);
+        TestTrue(TEXT("Miss leaves partner in guard"), Partner->ContactTime == 0.f &&
+            Partner->Head->GetRelativeLocation().Equals(RestHead, .01));
         Advance(.22f, Neutral);
         Boxer->RequestPunch(EPunch::Straight, false);
         Advance(.2f, Neutral);

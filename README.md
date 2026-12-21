@@ -81,10 +81,23 @@ and regains steering as the hand comes back. The right stick still controls
 the upper body independently. The ringside camera follows the midpoint and
 pulls back as the gap opens.
 
-Both corners share an original articulated training model generated in Unreal.
-Each sleeve and pant leg deforms around its joint as the limbs reach the
-planted boots and the glove targets. These are still training models.
+Both corners use an original shared rig with different head profiles,
+shoulder widths and training outfits. Each sleeve and pant leg deforms
+around its joint as the limbs reach the planted boots and glove targets.
 Final character art, damage effects and fight audio are still ahead.
+
+## Reading contact
+
+Try a single jab, a straight, then a hook from each side. The jab has a
+shorter recoil than a clean straight. Each hook turns the head away from
+the striking hand, while an uppercut lifts the chin. Hold L1 to compare
+the same punches downstairs. Look for the knees and torso to fold, then
+settle back into stance. A glancing touch gives a smaller reaction than
+contact through the center of the target. A miss leaves the partner in guard.
+
+The head you see is the target for the next punch. The short recoil blends
+with the current lean and has no effect on the input layout or the counter
+window. The reaction represents movement only. There is no damage meter yet.
 
 ## Slip and counter
 

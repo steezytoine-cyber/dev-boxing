@@ -20,6 +20,9 @@ constexpr float FullReach = Windup + 0.16f;
 constexpr float ReturnToGuard = FullReach + 0.32f;
 constexpr float PartnerPeriod = 2.5f;
 constexpr float CounterWindow = 0.65f;
+constexpr float ReactionDuration = .285f;
+constexpr float FlashDuration = .18f;
+const FVector RestHead(9, 0, 55);
 const FVector LoadedGlove(23, -14, 47);
 const FVector ExtendedGlove(89, 0, 55);
 const FVector GuardPosition(31, -14, 38);
@@ -98,7 +101,7 @@ const FLinearColor Gold(1.f, 0.63f, 0.1f);
 const FLinearColor Mint(0.1f, 1.f, 0.64f);
 
 // Sweep the glove to first contact, then recover from there even at close range.
-bool ExtendToTarget(USceneComponent* Glove, const FVector& Destination, const FVector& Center, double Radius)
+bool ExtendToTarget(USceneComponent* Glove, const FVector& Destination, const FVector& Center, double Radius, float& Quality)
 {
     const FTransform& Parent = Glove->GetAttachParent()->GetComponentTransform();
     const FVector Start = Glove->GetRelativeLocation();
@@ -114,6 +117,8 @@ bool ExtendToTarget(USceneComponent* Glove, const FVector& Destination, const FV
     const double Projection = FVector::DotProduct(Offset, Line);
     const double HalfChord = FMath::Sqrt(FMath::Max(0., Radius * Radius - Offset.SizeSquared()
         + Projection * Projection));
+    // A sweep grazing the edge transfers less momentum than a central hit.
+    Quality = FMath::Clamp(float(HalfChord / Radius), 0.f, 1.f);
     Glove->SetRelativeLocation(Start + Line * FMath::Max(0., Projection - HalfChord));
     return true;
 }
@@ -141,7 +146,7 @@ ABoxingFighter::ABoxingFighter()
 
     Head = CreateDefaultSubobject<USceneComponent>(TEXT("Head"));
     Head->SetupAttachment(UpperBody);
-    Head->SetRelativeLocation(FVector(9, 0, 55));
+    Head->SetRelativeLocation(RestHead);
     LeadGlove = CreateDefaultSubobject<USceneComponent>(TEXT("LeadGlove"));
     LeadGlove->SetupAttachment(UpperBody);
     LeadGlove->SetRelativeLocation(GuardPosition);
@@ -181,7 +186,7 @@ void ABoxingFighter::UpdatePose()
         Body.TransformPosition(LeadGlove->GetRelativeLocation()),
         Body.TransformPosition(RearGlove->GetRelativeLocation()),
         CurrentPunch, Extension, 100.f - Body.GetLocation().Z, Load,
-        FMath::Max(0.f, ContactTime / 0.18f), bBodyImpact);
+        Head->GetRelativeLocation() - RestHead, bBodyImpact);
 }
 
 void ABoxingFighter::SetOpponent(ABoxingFighter* Other)
@@ -193,31 +198,56 @@ void ABoxingFighter::SetOpponent(ABoxingFighter* Other)
     Other->UpdatePose();
 }
 
-void ABoxingFighter::ShowContact(FLinearColor Color, bool bBody)
+void ABoxingFighter::ShowContact(FLinearColor Color, EPunch Punch, bool bBody, bool bSouthpaw, float Quality)
 {
-    bBodyImpact = bBody;
+    // Offsets are in the receiving boxer's space. A left hook carries their
+    // head to their left, regardless of which stance delivered it.
+    const float Side = IsRearPunch(Punch) != bSouthpaw ? 1.f : -1.f;
+    const bool bHook = IsHookPunch(Punch);
+    const bool bUpper = IsUppercutPunch(Punch);
+    const float Strength = (.40f + .60f * Quality) * (Punch == EPunch::Jab ? .60f : 1.f);
+    ReactionStart = Head->GetRelativeLocation() - RestHead;
     if (bBody)
     {
-        Head->SetRelativeLocation(FVector(13, 0, 50));
+        ReactionPeak = FVector(5, Side * (bHook ? 4 : 1), -9);
     }
-    ContactTime = 0.18f;
+    else if (bHook)
+    {
+        ReactionPeak = FVector(-3, Side * 10, 1);
+    }
+    else if (bUpper)
+    {
+        ReactionPeak = FVector(-5, Side * 1.5f, 7);
+    }
+    else
+    {
+        ReactionPeak = FVector(-9, Side * 1.2f, 2);
+    }
+    ReactionPeak *= Strength;
+    bBodyImpact = bBody;
+    ContactTime = ReactionDuration;
     Rig->SetImpactColor(Color);
 }
 
 void ABoxingFighter::FadeContact(float DeltaSeconds)
 {
-    if (ContactTime > 0.f)
+    if (ContactTime <= 0.f)
     {
-        ContactTime -= DeltaSeconds;
-        if (bBodyImpact)
-        {
-            const float Fold = FMath::Max(0.f, ContactTime / .18f);
-            Head->SetRelativeLocation(FVector(9 + 4 * Fold, 0, 55 - 5 * Fold));
-        }
-        if (ContactTime <= 0.f)
-        {
-            Rig->SetImpactColor(FLinearColor(.93f, .84f, .64f));
-        }
+        return;
+    }
+    const float Before = ReactionDuration - ContactTime;
+    ContactTime = FMath::Max(0.f, ContactTime - DeltaSeconds);
+    const float Age = ReactionDuration - ContactTime;
+    const float Peak = bBodyImpact ? .105f : .078f;
+    // Load over multiple frames, then settle more slowly back into the
+    // current lean. The rendered head and contact target move together.
+    const FVector Offset = Age < Peak
+        ? FMath::Lerp(ReactionStart, ReactionPeak, FMath::SmoothStep(0.f, Peak, Age))
+        : ReactionPeak * (1.f - FMath::SmoothStep(Peak, ReactionDuration, Age));
+    Head->SetRelativeLocation(RestHead + Offset);
+    if (Before < FlashDuration && Age >= FlashDuration)
+    {
+        Rig->SetImpactColor(FLinearColor(.93f, .84f, .64f));
     }
 }
 
@@ -523,12 +553,13 @@ void ABoxingFighter::AdvancePartner(float DeltaSeconds)
     {
         Opponent->Extension = FMath::SmoothStep(Windup, FullReach, PartnerTime);
         const FVector Goal = FMath::Lerp(LoadedGlove, ExtendedGlove, Opponent->Extension);
-        if (!bPartnerConnected && ExtendToTarget(Glove, Goal, Head->GetComponentLocation(), 19.))
+        float Quality = 0.f;
+        if (!bPartnerConnected && ExtendToTarget(Glove, Goal, Head->GetComponentLocation(), 19., Quality))
         {
             bPartnerConnected = true;
             LinkRemaining = 0.f;
             bLinkedStraight = false;
-            ShowContact(Red);
+            ShowContact(Red, EPunch::Jab, false, Opponent->Rig->IsSouthpaw(), Quality);
             ShowResult(EDrillCue::TookJab);
         }
         Opponent->ReachPosition = Glove->GetRelativeLocation();
@@ -570,13 +601,15 @@ void ABoxingFighter::AdvancePlayerPunch(float DeltaSeconds)
         const FVector Target = bBodyPunch
             ? Opponent->UpperBody->GetComponentTransform().TransformPosition(FVector(5, 0, 17))
             : Opponent->Head->GetComponentLocation();
-        if (!bPunchConnected && ExtendToTarget(Glove, Goal, Target, bBodyPunch ? 23. : 19.))
+        float Quality = 0.f;
+        if (!bPunchConnected && ExtendToTarget(Glove, Goal, Target, bBodyPunch ? 23. : 19., Quality))
         {
             bPunchConnected = true;
             LastHit = CurrentPunch;
             bLastSouthpaw = Rig->IsSouthpaw();
             bLastBody = bBodyPunch;
-            Opponent->ShowContact(bCounterAttempt ? Mint : Gold, bBodyPunch);
+            ContactNormal = (Glove->GetComponentLocation() - Target).GetSafeNormal();
+            Opponent->ShowContact(bCounterAttempt ? Mint : Gold, CurrentPunch, bBodyPunch, bLastSouthpaw, Quality);
             EDrillCue Result = EDrillCue::Landed;
             if (CurrentPunch == EPunch::Jab)
             {
@@ -591,6 +624,13 @@ void ABoxingFighter::AdvancePlayerPunch(float DeltaSeconds)
                 Result = IsHookPunch(CurrentPunch) ? EDrillCue::HookLanded : EDrillCue::UppercutLanded;
             }
             ShowResult(bCounterAttempt ? EDrillCue::CounterLanded : Result);
+        }
+        if (bPunchConnected && !bBodyPunch)
+        {
+            // Follow only the short recoil before peak extension. Do not pull
+            // the glove after a moving target once recovery has started.
+            const FVector Follow = Target + ContactNormal * 19. - Glove->GetComponentLocation();
+            Glove->SetWorldLocation(Glove->GetComponentLocation() + Follow.GetClampedToMaxSize(210.f * DeltaSeconds));
         }
         ReachPosition = Glove->GetRelativeLocation();
         if (PunchTime >= Motion.Peak && !bPunchConnected)
