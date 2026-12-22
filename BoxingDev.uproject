@@ -2,5 +2,5 @@
   "FileVersion": 3,
   "EngineAssociation": "5.5",
   "Modules": [{ "Name": "BoxingDev", "Type": "Runtime", "LoadingPhase": "Default" }],
-  "Plugins": [{ "Name": "ProceduralMeshComponent", "Enabled": true }]
+  "Plugins": [{ "Name": "EnhancedInput", "Enabled": true }, { "Name": "ProceduralMeshComponent", "Enabled": true }]
 }

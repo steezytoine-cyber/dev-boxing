@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+label=${1:?Pass a milestone title and explicit project paths}
+shift
+[[ $# -gt 0 && $(git branch --show-current) == main ]]
+[[ $(git remote get-url --push origin) == git@github.com:steezytoine-cyber/dev-boxing.git ]]
+git diff --cached --quiet || { echo "Review staged edits before checkpointing"; exit 1; }
+for item in "$@"; do
+    case "$item" in
+        Source/*|Config/*|Content/Boxers/*|Scripts/checkpoint-mac|README.md|BoxingDev.uproject) ;;
+        *) exit 2 ;;
+    esac
+    [[ -f "$item" && ! -L "$item" ]]
+done
+# Use a temporary index so an interrupted run leaves staging alone.
+review=$(mktemp -d /private/tmp/boxing-review.XXXXXX)
+echo "Review logs in $review"
+parent=$(git rev-parse HEAD)
+export GIT_INDEX_FILE="$review/index"
+git read-tree "$parent"
+git add -- "$@"
+git diff --cached --check
+verify_tree() {
+    git diff --quiet
+    [[ -z $(git ls-files --others --exclude-standard -- Source Config Content) ]]
+    [[ $(git rev-parse HEAD) == "$parent" ]]
+}
+verify_tree
+engine="/Users/Shared/Epic Games/UE_5.5/Engine"
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+project="$PWD/BoxingDev.uproject"
+build=("$engine/Build/BatchFiles/Mac/Build.sh" BoxingDevEditor Mac Development "-Project=$project" "-architecture=$(uname -m)" -MaxParallelActions=1 -NoUBA)
+"${build[@]}" -Clean
+"${build[@]}"
+game=("$engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -unattended -nosplash -NoSound -NoP4 -NoSteam -NoAnalytics -NoLiveCoding -NoPython)
+"${game[@]}" -nullrhi -ExecCmds="Automation RunTests BoxingDev.Sparring" -TestExit="Automation Test Queue Empty" -abslog="$review/tests.log"
+grep -F 'Result={Success} Name={JabAndCounter}' "$review/tests.log"
+grep -F 'Automation Test Queue Empty' "$review/tests.log"
+grep -F 'Motion ' "$review/tests.log" | tail -4
+defer=$(printf 'DEFER %.0s' {1..120})
+"${game[@]}" -windowed -ResX=960 -ResY=540 -BoxingPerf -ExecCmds="${defer}Shot filename=Checkpoint-$parent.png -nosuffix,${defer}DEFER DEFER DEFER Quit" -abslog="$review/play.log"
+grep -F 'Boxing Enhanced Input ready:' "$review/play.log"
+grep -F 'Tracing Screenshot' "$review/play.log"
+grep -F 'LogExit: Exiting.' "$review/play.log"
+if grep -E 'Error:|Fatal error|Ensure condition failed|Result=\{Fail' "$review/"*.log; then exit 1; fi
+verify_tree
+tree=$(git write-tree)
+unset GIT_INDEX_FILE
+git diff --cached --quiet
+git add -- "$@"
+[[ $(git write-tree) == "$tree" ]]
+git commit -m "$label"
+git push origin HEAD:refs/heads/main
+[[ $(git rev-parse HEAD) == $(git ls-remote origin refs/heads/main | cut -f1) ]]
+git status -sb

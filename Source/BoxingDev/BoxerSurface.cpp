@@ -10,7 +10,9 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
     const FString Path = FPaths::ProjectContentDir() / TEXT("Boxers") /
         (bRed ? TEXT("red.boxer") : TEXT("blue.boxer"));
     FString Data;
-    if (!FFileHelper::LoadFileToString(Data, *Path) || !Data.StartsWith(TEXT("BXR2 ")))
+    if (!FFileHelper::LoadFileToString(Data, *Path)) return false;
+    const bool bHasFinish = Data.StartsWith(TEXT("BXR3 "));
+    if (!bHasFinish && !Data.StartsWith(TEXT("BXR2 ")))
     {
         return false;
     }
@@ -61,10 +63,12 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
         P.Arm = Number();
         P.Forearm = Number();
         const FVector RGB = Vector();
-        if (!bValid || RGB.GetMin() < 0 || RGB.GetMax() > 255 ||
+        // Store the highlight mask in the source alpha. Output stays opaque.
+        const double Finish = bHasFinish && I < UpperCount ? Number() : 255.;
+        if (!bValid || RGB.GetMin() < 0 || RGB.GetMax() > 255 || Finish < 0. || Finish > 255. ||
             !FMath::IsWithinInclusive(P.Head,0.,1.) || !FMath::IsWithinInclusive(P.Arm,0.,1.) ||
             !FMath::IsWithinInclusive(P.Forearm,0.,1.)) return false;
-        Colors.Emplace(uint8(RGB.X), uint8(RGB.Y), uint8(RGB.Z), 255);
+        Colors.Emplace(uint8(RGB.X), uint8(RGB.Y), uint8(RGB.Z), uint8(Finish));
         Positions.Add(P.Bind);
     }
     Indices.Reserve(Triangles*3);
@@ -78,7 +82,51 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
         TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
     if (!Material) return false;
     Shaded.SetNumUninitialized(Colors.Num());
-    RebuildNormals();
+    HeadNormals.SetNumZeroed(UpperCount);
+    for (int32 I = 0; I < Indices.Num(); I += 3)
+    {
+        const int32 A = Indices[I], B = Indices[I+1], C = Indices[I+2];
+        if (A < UpperCount && B < UpperCount && C < UpperCount &&
+            Points[A].Head == 1. && Points[B].Head == 1. && Points[C].Head == 1.)
+        {
+            const FVector N = FVector::CrossProduct(Positions[C]-Positions[A], Positions[B]-Positions[A]);
+            HeadNormals[A] += N;
+            HeadNormals[B] += N;
+            HeadNormals[C] += N;
+        }
+        else
+        {
+            FlexibleIndices.Append(Indices.GetData()+I, 3);
+        }
+    }
+    // Soften small facets on the portrait mesh once at load. Only average
+    // adjacent rigid faces, preserving the sharp creases at lips and lids.
+    TArray<FVector> Sums;
+    for (int32 Pass = 0; Pass < 3; ++Pass)
+    {
+        Sums.Reset(UpperCount);
+        Sums.AddZeroed(UpperCount);
+        for (int32 I = 0; I < Indices.Num(); I += 3)
+        {
+            const int32 A = Indices[I], B = Indices[I+1], C = Indices[I+2];
+            if (A >= UpperCount || B >= UpperCount || C >= UpperCount ||
+                Points[A].Head != 1. || Points[B].Head != 1. || Points[C].Head != 1.) continue;
+            const FVector Mean = (HeadNormals[A]+HeadNormals[B]+HeadNormals[C]).GetSafeNormal();
+            Sums[A] += Mean;
+            Sums[B] += Mean;
+            Sums[C] += Mean;
+        }
+        for (int32 I = 0; I < UpperCount; ++I)
+        {
+            const FVector N = HeadNormals[I].GetSafeNormal();
+            const FVector Avg = Sums[I].GetSafeNormal();
+            if (FVector::DotProduct(N, Avg) > .55)
+            {
+                HeadNormals[I] = (N + Avg*2.).GetSafeNormal()*HeadNormals[I].Size();
+            }
+        }
+    }
+    RebuildNormals(FQuat::Identity);
     Mesh->ClearAllMeshSections();
     Mesh->CreateMeshSection(0, Positions, Indices, Normals, {}, Colors, {}, false);
     Mesh->SetMaterial(0,Material);
@@ -86,13 +134,14 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
     return true;
 }
 
-void FBoxerSurface::RebuildNormals()
+void FBoxerSurface::RebuildNormals(const FQuat& HeadRotation)
 {
     Normals.Reset(Positions.Num());
-    Normals.AddZeroed(Positions.Num());
-    for (int32 I = 0; I < Indices.Num(); I += 3)
+    for (const FVector& N : HeadNormals) Normals.Add(HeadRotation.RotateVector(N));
+    Normals.AddZeroed(Positions.Num()-UpperCount);
+    for (int32 I = 0; I < FlexibleIndices.Num(); I += 3)
     {
-        const int32 A = Indices[I], B = Indices[I+1], C = Indices[I+2];
+        const int32 A = FlexibleIndices[I], B = FlexibleIndices[I+1], C = FlexibleIndices[I+2];
         const FVector N = FVector::CrossProduct(Positions[C]-Positions[A], Positions[B]-Positions[A]);
         Normals[A] += N;
         Normals[B] += N;
@@ -188,7 +237,7 @@ void FBoxerSurface::Deform(UProceduralMeshComponent* Mesh, const FBoxerSkeleton&
             Positions[I] = Center + FQuat::Slerp(Upper,Lower,T).RotateVector(Section);
         }
     }
-    RebuildNormals();
+    RebuildNormals(Head.GetRotation());
     // Keep the vertex color material's emissive contribution low in the
     // sockets and under the chin. Shape the bounce from the canvas and
     // rim from the windows with the deformed, world-oriented normals.
@@ -203,10 +252,10 @@ void FBoxerSurface::Deform(UProceduralMeshComponent* Mesh, const FBoxerSkeleton&
         const double R = FMath::Max(0., FVector::DotProduct(Rim,N));
         const double H = FMath::Max(0., FVector::DotProduct(Half,N));
         const double H4 = FMath::Square(H*H);
-        const double Sheen = 7.*FMath::Square(H4*H4);
+        const FColor& C = Colors[I];
+        const double Sheen = (7./255.)*C.A*FMath::Square(H4*H4);
         const double Diffuse = .119 + .348*K + .035*(N.Z+1.);
         const double Edge = .3*R*R;
-        const FColor& C = Colors[I];
         auto Channel = [](double X) { return uint8(FMath::Clamp(X+.5, 0., 255.)); };
         Shaded[I] = FColor(Channel(C.R*(Diffuse+.65*Edge)+Sheen),
                            Channel(C.G*(Diffuse+.91*Edge)+Sheen),

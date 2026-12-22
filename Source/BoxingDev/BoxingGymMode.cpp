@@ -1,5 +1,12 @@
 #include "BoxingGymMode.h"
 #include "BoxerRig.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "InputAction.h"
+#include "InputModifiers.h"
+#include "GameFramework/InputSettings.h"
+#include "Engine/LocalPlayer.h"
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
@@ -41,9 +48,6 @@ struct FPunchMotion
 };
 
 using EPunch = EBoxingPunch;
-DECLARE_DELEGATE_TwoParams(FPunchButtonDelegate, EPunch, bool);
-DECLARE_DELEGATE_OneParam(FBodyButtonDelegate, bool);
-
 constexpr float HandOverlap = .085f;
 constexpr float ChordWindow = .045f;
 const FVector RearGuard(23, 14, 41);
@@ -300,16 +304,52 @@ void ABoxingFighter::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult)
 void ABoxingFighter::SetupPlayerInputComponent(UInputComponent* Input)
 {
     Super::SetupPlayerInputComponent(Input);
-    Input->BindAxis(TEXT("StepHorizontal"));
-    Input->BindAxis(TEXT("StepVertical"));
-    Input->BindAxis(TEXT("LeanHorizontal"));
-    Input->BindAxis(TEXT("LeanVertical"));
-    Input->BindAction(TEXT("PartnerFootwork"), IE_Pressed, this, &ABoxingFighter::TogglePartnerFootwork);
-    Input->BindAction(TEXT("SwitchStance"), IE_Pressed, this, &ABoxingFighter::SwitchStance);
-    auto BindPunch = [this, Input](FName Action, EPunch Punch)
+    auto* Enhanced = CastChecked<UEnhancedInputComponent>(Input);
+    auto* Local = CastChecked<APlayerController>(Controller)->GetLocalPlayer();
+    auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(Local);
+    if (!Subsystem) return;
+    if (FightControls) Subsystem->RemoveMappingContext(FightControls);
+    FightControls = NewObject<UInputMappingContext>(this);
+    StickActions.Reset();
+    const UInputSettings* Settings = UInputSettings::GetInputSettings();
+    for (FName Name : {FName("StepHorizontal"), FName("StepVertical"), FName("LeanHorizontal"), FName("LeanVertical")})
     {
-        Input->BindAction<FPunchButtonDelegate>(Action, IE_Pressed, this, &ABoxingFighter::PunchButton, Punch, true);
-        Input->BindAction<FPunchButtonDelegate>(Action, IE_Released, this, &ABoxingFighter::PunchButton, Punch, false);
+        auto* Axis = NewObject<UInputAction>(FightControls);
+        Axis->ValueType = EInputActionValueType::Axis1D;
+        Axis->AccumulationBehavior = EInputActionAccumulationBehavior::Cumulative;
+        TArray<FInputAxisKeyMapping> Keys;
+        Settings->GetAxisMappingByName(Name, Keys);
+        for (const auto& Key : Keys)
+        {
+            auto& Mapping = FightControls->MapKey(Axis, Key.Key);
+            if (Key.Scale < 0) Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(FightControls));
+        }
+        StickActions.Add(Axis);
+        Enhanced->BindActionValue(Axis);
+    }
+    auto Button = [&](FName Name)
+    {
+        auto* Action = NewObject<UInputAction>(FightControls);
+        TArray<FInputActionKeyMapping> Keys;
+        Settings->GetActionMappingByName(Name, Keys);
+        for (const auto& Key : Keys) FightControls->MapKey(Action, Key.Key);
+        return Action;
+    };
+    auto BindHeld = [&](FName Name, void (ABoxingFighter::*Callback)(bool))
+    {
+        auto* Action = Button(Name);
+        Enhanced->BindAction(Action, ETriggerEvent::Started, this, Callback, true);
+        Enhanced->BindAction(Action, ETriggerEvent::Completed, this, Callback, false);
+    };
+    BindHeld(TEXT("BodyShot"), &ABoxingFighter::SetBodyHeld);
+    BindHeld(TEXT("Block"), &ABoxingFighter::SetBlocking);
+    Enhanced->BindAction(Button(TEXT("PartnerFootwork")), ETriggerEvent::Started, this, &ABoxingFighter::TogglePartnerFootwork);
+    Enhanced->BindAction(Button(TEXT("SwitchStance")), ETriggerEvent::Started, this, &ABoxingFighter::SwitchStance);
+    auto BindPunch = [&](FName Name, EPunch Punch)
+    {
+        auto* Action = Button(Name);
+        Enhanced->BindAction(Action, ETriggerEvent::Started, this, &ABoxingFighter::PunchButton, Punch, true);
+        Enhanced->BindAction(Action, ETriggerEvent::Completed, this, &ABoxingFighter::PunchButton, Punch, false);
     };
     BindPunch(TEXT("Jab"), EPunch::Jab);
     BindPunch(TEXT("RearStraight"), EPunch::Straight);
@@ -317,10 +357,20 @@ void ABoxingFighter::SetupPlayerInputComponent(UInputComponent* Input)
     BindPunch(TEXT("RearHook"), EPunch::RearHook);
     BindPunch(TEXT("LeadUppercut"), EPunch::LeadUppercut);
     BindPunch(TEXT("RearUppercut"), EPunch::RearUppercut);
-    Input->BindAction<FBodyButtonDelegate>(TEXT("Block"), IE_Pressed, this, &ABoxingFighter::SetBlocking, true);
-    Input->BindAction<FBodyButtonDelegate>(TEXT("Block"), IE_Released, this, &ABoxingFighter::SetBlocking, false);
-    Input->BindAction<FBodyButtonDelegate>(TEXT("BodyShot"), IE_Pressed, this, &ABoxingFighter::SetBodyHeld, true);
-    Input->BindAction<FBodyButtonDelegate>(TEXT("BodyShot"), IE_Released, this, &ABoxingFighter::SetBodyHeld, false);
+    Subsystem->AddMappingContext(FightControls, 0);
+    UE_LOG(LogTemp, Display, TEXT("Boxing Enhanced Input ready: %d mappings"), FightControls->GetMappings().Num());
+}
+
+void ABoxingFighter::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (auto* PC = Cast<APlayerController>(Controller))
+    {
+        if (auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+        {
+            if (FightControls) Subsystem->RemoveMappingContext(FightControls);
+        }
+    }
+    Super::EndPlay(Reason);
 }
 
 void ABoxingFighter::SetBlocking(bool bHeld)
@@ -577,10 +627,11 @@ void ABoxingFighter::Tick(float DeltaSeconds)
     {
         RecordFrame();
     }
-    const FVector2D Step = Stick(InputComponent->GetAxisValue(TEXT("StepHorizontal")),
-        InputComponent->GetAxisValue(TEXT("StepVertical")), 0.18f);
-    const FVector2D TargetLean = Stick(InputComponent->GetAxisValue(TEXT("LeanHorizontal")),
-        InputComponent->GetAxisValue(TEXT("LeanVertical")), 0.22f);
+    if (StickActions.Num() != 4) return;
+    auto* Enhanced = CastChecked<UEnhancedInputComponent>(InputComponent.Get());
+    auto Axis = [&](int32 Index) { return Enhanced->GetBoundActionValue(StickActions[Index]).Get<float>(); };
+    const FVector2D Step = Stick(Axis(0), Axis(1), .18f);
+    const FVector2D TargetLean = Stick(Axis(2), Axis(3), .22f);
     AdvanceDrill(DeltaSeconds, Step, TargetLean);
 }
 

@@ -38,6 +38,13 @@ protected:
 private:
     friend class FBoxingSparringTest;
 
+    UPROPERTY(Transient)
+    TObjectPtr<class UInputMappingContext> FightControls;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<class UInputAction>> StickActions;
+
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void SetBlocking(bool bHeld);
     void AdvanceGuard(float Dt);
     bool CatchOnGuard(USceneComponent* Glove, const FVector& Goal, bool bBody);

@@ -9,6 +9,9 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/InputSettings.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedPlayerInput.h"
+#include "InputMappingContext.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 
@@ -65,6 +68,30 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
     CheckBinding(TEXT("LeadHook"), EKeys::Gamepad_FaceButton_Bottom);
     CheckBinding(TEXT("RearHook"), EKeys::Gamepad_FaceButton_Right);
     CheckBinding(TEXT("BodyShot"), EKeys::Gamepad_LeftShoulder);
+
+    auto* Enhanced = Cast<UEnhancedPlayerInput>(Controller->PlayerInput);
+    auto* Bindings = Player->FindComponentByClass<UEnhancedInputComponent>();
+    if (!TestNotNull(TEXT("Enhanced player input"), Enhanced) ||
+        !TestNotNull(TEXT("Enhanced fighter bindings"), Bindings) ||
+        !TestNotNull(TEXT("Fight mapping context"), Player->FightControls.Get())) return false;
+    const TArray<UInputComponent*> Stack{Bindings};
+    auto Press = [&](FKey Key, bool bDown)
+    {
+        Controller->InputKey(FInputKeyParams(Key, bDown ? IE_Pressed : IE_Released, bDown ? 1. : 0., true));
+        Controller->PlayerInput->ProcessInputStack(Stack, 1.f/60.f, false);
+    };
+    Press(EKeys::Gamepad_LeftShoulder, true);
+    Press(EKeys::Gamepad_RightTrigger, true);
+    TestTrue(TEXT("L1 and R2 route to low guard"), Player->bBlocking && Player->bBodyHeld);
+    Press(EKeys::Gamepad_RightTrigger, false);
+    Press(EKeys::Gamepad_LeftShoulder, false);
+    TestTrue(TEXT("Both modifiers release"), !Player->bBlocking && !Player->bBodyHeld);
+    Press(EKeys::Gamepad_FaceButton_Left, true);
+    TestTrue(TEXT("Square routes to the jab"), Player->Pending == EPunch::Jab);
+    Press(EKeys::Gamepad_FaceButton_Bottom, true);
+    TestTrue(TEXT("Square and Cross route to lead uppercut"), Player->CurrentPunch == EPunch::LeadUppercut);
+    Press(EKeys::Gamepad_FaceButton_Left, false);
+    Press(EKeys::Gamepad_FaceButton_Bottom, false);
 
     // Exercise the actual pawn transforms and contact sweeps without moving the live pair.
     for (int32 Rate : {15, 30, 60, 120})

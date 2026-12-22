@@ -22,7 +22,10 @@ private:
     int32 UpperCount = 0;
     TArray<FPoint> Points;
     TArray<int32> Indices;
+    // Rigid head triangles need only one normal calculation in bind space.
+    TArray<int32> FlexibleIndices;
+    TArray<FVector> HeadNormals;
     TArray<FVector> Positions, Normals;
     TArray<FColor> Colors, Shaded;
-    void RebuildNormals();
+    void RebuildNormals(const FQuat& HeadRotation);
 };

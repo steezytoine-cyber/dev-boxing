@@ -95,15 +95,33 @@ and regains steering as the hand comes back. The right stick still controls
 the upper body independently. The ringside camera follows the midpoint and
 pulls back as the gap opens.
 
+## Verified Mac checkpoints
+
+Run `Scripts/checkpoint-mac "Phase N - milestone title" path/to/file ...`
+from the repository root with each changed project file listed explicitly.
+The script uses a temporary Git index, cleans and rebuilds the project
+module for the host architecture, runs the sparring suite, and launches
+a small window for an automatic screenshot. It commits the reviewed paths
+and pushes to the private main branch only after those checks succeed.
+The script prints its log directory. Compare the remote revision before
+retrying an interrupted push.
+
+The pawn builds its Enhanced Input context from `Config/DefaultInput.ini`.
+Keep the existing button pairs together when extending the context. The
+automation suite exercises synthetic input. Check simultaneous presses and
+trigger feel separately on a physical DualSense.
+
 ## Boxer art
 
 Both fighters use a continuous upper body from scalp to waist and wrists.
 The existing 24-bone rig drives the body and anatomical legs. Each pair
 of shorts hangs from the waistband and follows the thighs. Blue wears
 compression half-tights underneath. The boot shafts flex with the shins
-while the soles follow the original toe pivots. Skin, brow, hair and beard colors are painted into
-the vertices. Facial expressions, fine textures and strand hair are still
-future work.
+while the soles follow the original toe pivots. Both heads use sculpted
+eyelids, painted facial shading and a highlight mask. Short, tapered mesh
+locks follow the scalp on blue's crop and red's swept hair. Red also has
+short locks along the beard. These move rigidly with the skull. Expressions,
+fine skin textures and individual simulated hairs are still future work.
 
 Append `-BoxingPortrait` to the Mac tester command for a static art review
 with the drill and HUD paused. The camera starts at ringside, then moves
@@ -120,10 +138,12 @@ The source files credit Data Collection AB, Joel Palmius and Jonas Hauquier.
 Only the fitted mesh data is needed at runtime. No third-party character
 generator or network connection is required.
 
-The plain-text `.boxer` files start with the BXR2 tag, vertex count,
+The plain-text `.boxer` files start with the BXR3 tag, vertex count,
 triangle count, upper-body vertex count and four XYZ anchors for the head,
 shoulder, elbow and wrist. Upper-body vertices store a rest position in
-centimeters, head, arm and forearm weights and linear RGB bytes. Leg rows
+centimeters, head, arm and forearm weights, linear RGB bytes and a highlight
+byte (0 suppresses sheen, 255 preserves the original skin finish). The
+loader also accepts BXR2 files, which omit this last byte. Leg rows
 contain a local cross-section offset, negative distance from the hip,
 side (0 for left, 1 for right), two reserved zeros and linear RGB bytes.
 The final rows contain zero-based triangle
