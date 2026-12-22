@@ -200,15 +200,15 @@ void ABoxingGymMode::BuildGym()
     }
     auto* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     Steel.Finish(Gym, Base, {.022f,.032f,.046f});
-    Mat.Finish(Gym, Base, {.073f,.164f,.20f});
-    Paint.Finish(Gym, Base, {.22f,.34f,.36f});
-    White.Finish(Gym, Base, {.78f,.74f,.62f});
-    Red.Finish(Gym, Base, {.56f,.034f,.022f});
-    Blue.Finish(Gym, Base, {.022f,.082f,.35f});
+    Mat.Finish(Gym, Base, {.030f,.058f,.107f});
+    Paint.Finish(Gym, Base, {.085f,.132f,.20f});
+    White.Finish(Gym, Base, {.47f,.48f,.46f});
+    Red.Finish(Gym, Base, {.23f,.015f,.012f});
+    Blue.Finish(Gym, Base, {.012f,.036f,.17f});
     Leather.Finish(Gym, Base, {.065f,.036f,.029f});
     Brass.Finish(Gym, Base, {.73f,.39f,.11f});
-    Wall.Finish(Gym, Base, {.095f,.117f,.128f});
-    Glass.Finish(Gym, Base, {.65f,1.05f,1.38f});
+    Wall.Finish(Gym, Base, {.016f,.023f,.037f});
+    Glass.Finish(Gym, Base, {.043f,.083f,.145f});
     Gym->RegisterComponent();
 
     auto* Sign = NewObject<UTextRenderComponent>(Room);
@@ -225,16 +225,16 @@ void ABoxingGymMode::BuildGym()
 
     // Warm canvas light, cooler rim. Only the key needs a shadow map.
     auto* Key = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-48,-58,0));
-    Key->GetLightComponent()->SetLightColor({1.f,.84f,.66f});
-    Key->GetLightComponent()->SetIntensity(4.5f);
+    Key->GetLightComponent()->SetLightColor({1.f,.92f,.84f});
+    Key->GetLightComponent()->SetIntensity(3.2f);
     auto* Rim = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-26,116,0));
     Rim->GetLightComponent()->SetLightColor({.56f,.78f,1.f});
-    Rim->GetLightComponent()->SetIntensity(2.3f);
+    Rim->GetLightComponent()->SetIntensity(3.3f);
     Rim->GetLightComponent()->SetCastShadows(false);
     // Broad ringside bounce keeps cheek and glove detail in the hood's shadow.
     auto* Fill = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-9,-122,0));
     Fill->GetLightComponent()->SetLightColor({1.f,.91f,.82f});
-    Fill->GetLightComponent()->SetIntensity(2.4f);
+    Fill->GetLightComponent()->SetIntensity(1.4f);
     Fill->GetLightComponent()->SetCastShadows(false);
     for (float Side : {-1.f, 1.f})
     {

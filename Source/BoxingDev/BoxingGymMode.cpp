@@ -268,6 +268,24 @@ void ABoxingFighter::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult)
     const FVector Separation = IsValid(Opponent) ? Opponent->GetActorLocation() - GetActorLocation()
                                                 : FVector::ZeroVector;
     const FVector Center = GetActorLocation() + Separation * 0.5;
+    auto PortraitFocus = [&OutResult](const FVector& Target, float Aperture)
+    {
+        OutResult.PostProcessBlendWeight = 1.f;
+        auto& Settings = OutResult.PostProcessSettings;
+        // Keep the same light meter reading for portrait and full-body comparisons.
+        Settings.bOverride_AutoExposureMethod = true;
+        Settings.AutoExposureMethod = AEM_Manual;
+        Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+        Settings.AutoExposureApplyPhysicalCameraExposure = false;
+        Settings.bOverride_AutoExposureBias = true;
+        Settings.AutoExposureBias = .72f;
+        Settings.bOverride_DepthOfFieldFocalDistance = true;
+        Settings.DepthOfFieldFocalDistance = FVector::Distance(OutResult.Location, Target);
+        Settings.bOverride_DepthOfFieldFstop = true;
+        Settings.DepthOfFieldFstop = Aperture;
+        Settings.bOverride_DepthOfFieldSensorWidth = true;
+        Settings.DepthOfFieldSensorWidth = 36.f;
+    };
     // Optional static art review. No changes to the playable camera or drill.
     if (PortraitFrame >= 100)
     {
@@ -282,9 +300,21 @@ void ABoxingFighter::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult)
         const FVector Boxer = bRed && Opponent ? Opponent->GetActorLocation() : GetActorLocation();
         const FVector Focus = Boxer + FVector(bRed ? -8 : 8, 0, 143);
         const bool bClose = PortraitFrame >= 80 || (PortraitFrame >= 40 && PortraitFrame < 60);
-        OutResult.Location = Focus + (bClose ? FVector(bRed ? -56 : 56, 65, 1) : FVector(bRed ? -73 : 73, 149, 7));
-        OutResult.Rotation = (Focus + FVector(0, 0, bClose ? 10 : -14) - OutResult.Location).Rotation();
-        OutResult.FOV = bClose ? 45 : 49;
+        const FVector Sight = Focus + FVector(0, 0, bClose ? 10 : -14);
+        OutResult.Location = Focus + (bClose ? FVector(bRed ? -91 : 91, 63, 9) : FVector(bRed ? -123 : 123, 161, -4));
+        OutResult.Rotation = (Sight - OutResult.Location).Rotation();
+        OutResult.FOV = bClose ? 34 : 41;
+        PortraitFocus(Sight, bClose ? 4.f : 2.8f);
+        return;
+    }
+    if (PortraitFrame >= 0)
+    {
+        const FVector Sight = Center + FVector(0, 0, 83);
+        OutResult.Location = Center + FVector(-52, 445, 136);
+        OutResult.Rotation = (Sight - OutResult.Location).Rotation();
+        OutResult.FOV = 44.f;
+        OutResult.PerspectiveNearClipPlane = 177.f;
+        PortraitFocus(Sight, 2.4f);
         return;
     }
     const double Pullback = FMath::Max(0., Separation.Size2D() - 120.);

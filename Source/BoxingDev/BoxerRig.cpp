@@ -15,7 +15,7 @@ enum EPart
     PartCount
 };
 constexpr int32 SideStride = RearThigh - LeadThigh;
-constexpr int32 Segments = 16;
+constexpr int32 Segments = 32;
 constexpr float StepDuration = 0.135f;
 
 struct FSlice
@@ -245,6 +245,8 @@ FVector Joint(const FVector& Start, const FVector& End, const FVector& Pole, flo
 void UBoxerRig::Build()
 {
     UMaterialInterface* Base = LoadObject<UMaterialInterface>(
+        nullptr, TEXT("/Game/FighterArt/M_CornerKit.M_CornerKit"));
+    if (!Base) Base = LoadObject<UMaterialInterface>(
         nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     auto Paint = [this, Base](FLinearColor Color)
     {
@@ -252,10 +254,10 @@ void UBoxerRig::Build()
         Tint(Material, Color);
         return Material;
     };
-    Kit = Paint(FLinearColor(.01f, .085f, .52f));
-    Belt = Paint(FLinearColor(.93f, .84f, .64f));
+    Kit = Paint(FLinearColor(.006f, .024f, .108f));
+    Belt = Paint(FLinearColor(.62f, .54f, .40f));
     auto* Binding = Paint(FLinearColor(.012f, .017f, .026f));
-    auto* Ivory = Paint(FLinearColor(.88f, .83f, .70f));
+    auto* Ivory = Paint(FLinearColor(.55f, .49f, .39f));
     auto* Leather = Paint(FLinearColor(.022f, .028f, .045f));
 
     for (int32 Index = 0; Index < PartCount; ++Index)
@@ -270,8 +272,10 @@ void UBoxerRig::Build()
 
     auto* Pants = Paint(FLinearColor(.012f, .031f, .080f));
     // Give fabric and leather different highlights.
-    Pants->SetScalarParameterValue(TEXT("Roughness"), .56f);
-    Kit->SetScalarParameterValue(TEXT("Roughness"), .36f);
+    Pants->SetScalarParameterValue(TEXT("Roughness"), .52f);
+    Pants->SetScalarParameterValue(TEXT("Specular"), .24f);
+    Kit->SetScalarParameterValue(TEXT("Roughness"), .43f);
+    Kit->SetScalarParameterValue(TEXT("Specular"), .28f);
     Leather->SetScalarParameterValue(TEXT("Roughness"), .49f);
     Binding->SetScalarParameterValue(TEXT("Roughness"), .76f);
     FContours Shape;
@@ -285,9 +289,8 @@ void UBoxerRig::Build()
     Shape.Finish(Parts[Trunks], Belt);
 
     BuildProfile(false);
-    // Low, soft bounce for the eyes and underside of the jaw. This only
-    // illuminates the skin channel and never changes the canvas or ropes.
-    Parts[Chest]->SetLightingChannels(true, true, false);
+    // Keep the legacy portrait fill on the red comparison model only.
+    Parts[Chest]->SetLightingChannels(true, false, false);
     auto* Bounce = NewObject<UPointLightComponent>(GetOwner());
     Bounce->SetupAttachment(this);
     Bounce->SetRelativeLocation(FVector(72,0,138));
@@ -330,16 +333,28 @@ void UBoxerRig::Build()
 
         Shape.Loft({{19,5.8f,5.8f}, {23,5.6f,5.6f}, {27,5,5}});
         Shape.Finish(Parts[LeadForearm + Offset], Leather);
-        // Bound leather cuff, contrasting wrist patch and rolled palm.
-        Shape.Loft({{-16,5.6f,5.6f}, {-15,6.6f,6.6f}, {-8,6.6f,6.6f}, {-7,6,6}});
-        Shape.Oval(FVector(-2,-Sign*2.3,-2), 3.7f,4.3f,4.7f);
+        // A wrapped wrist, curved palm and bound knuckle seam.
+        Shape.Loft({{-16,5.5f,5.3f}, {-15.5f,6.4f,6.2f}, {-14.9f,6.7f,6.4f},
+                    {-9,6.6f,6.4f}, {-8,6.5f,6.2f}, {-7,5.9f,5.8f}});
+        Shape.Oval(FVector(-3.1,-Sign*1.6,-1), 4.5f,5.1f,6.4f);
+        Shape.Loft({{-7.9f,6.1f,6.1f}, {-7.55f,6.3f,6.3f}, {-7.3f,6.2f,6.1f}});
         Shape.Finish(Parts[LeadMitt + Offset], Binding);
-        Shape.Loft({{-15,6.7f,6.7f}, {-14,6.8f,6.8f}});
-        Shape.Loft({{-9.5f,6.7f,6.7f}, {-8,6.7f,6.7f}});
-        Shape.Oval(FVector(0,Sign*6.5,-11.7), 3.6f,.6f,2.1f);
+        Shape.Loft({{-15.1f,6.79f,6.52f}, {-14.7f,6.81f,6.55f}});
+        Shape.Loft({{-9.1f,6.72f,6.51f}, {-8.7f,6.71f,6.5f}});
+        for (int32 Mark = -1; Mark <= 1; ++Mark)
+        {
+            const double X = Mark*1.22;
+            Shape.Lace(FVector(X-.55,Sign*6.39,-13.2),FVector(X+.55,Sign*6.39,-10.8));
+        }
         Shape.Finish(Parts[LeadMitt + Offset], Ivory);
-        Shape.Loft({{-10,5.8f,6}, {-5,8,7}, {1,10,9}, {6,9,8}, {9,6,6}, {10,2,2}});
-        Shape.Oval(FVector(3, -Sign * 6, -2), 5.2f, 4.1f, 6.3f);
+        Shape.Loft({{-8,5.75f,5.85f}, {-6.9f,6.1f,6.14f,.4f}, {-4,6.72f,7.14f,1.1f},
+                    {-.2f,7.9f,8.05f,1.36f}, {3.4f,8.35f,8.23f,1.05f},
+                    {5.6f,8.22f,7.95f,.86f}, {7.2f,7.58f,7.43f,.66f},
+                    {8.5f,6.28f,6.4f,.48f}, {9.4f,4.18f,4.77f,.54f}, {9.8f,1.85f,2.5f,.69f}});
+        Shape.Loft({{-7.6f,1.1f,1.f,-1.f},{-6.3f,2.8f,2.25f,-1.45f},
+                    {-3.6f,3.85f,3.31f,-2.34f},{-.4f,3.88f,3.05f,-3.63f},
+                    {2.25f,3.11f,2.79f,-4.53f},{4.3f,2.1f,1.74f,-4.4f},{5.1f,.7f,.6f,-4.1f}},
+                    FVector(0,-Sign*5.2,0));
         Shape.Finish(Parts[LeadMitt + Offset], Kit);
         Feet[Side] = StancePoint(Side);
     }
@@ -358,16 +373,17 @@ void UBoxerRig::BuildProfile(bool bRed)
 void UBoxerRig::SetRedCorner()
 {
     bRedCorner = true;
+    Parts[Chest]->SetLightingChannels(true, true, false);
     Bones.Reference = FReferenceSkeleton();
     BuildProfile(true);
-    Tint(Kit, FLinearColor(.52f, .012f, .01f));
+    Tint(Kit, FLinearColor(.18f, .007f, .005f));
     Tint(CastChecked<UMaterialInstanceDynamic>(Parts[Trunks]->GetMaterial(0)),
          FLinearColor(.145f, .012f, .019f));
 }
 
 void UBoxerRig::SetImpactColor(FLinearColor Color)
 {
-    Tint(Belt, Color);
+    Tint(Belt, Color * .66f);
 }
 
 FVector UBoxerRig::InStance(FVector Point) const

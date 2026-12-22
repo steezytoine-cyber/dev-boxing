@@ -106,6 +106,10 @@ and pushes to the private main branch only after those checks succeed.
 The script prints its log directory. Compare the remote revision before
 retrying an interrupted push.
 
+For an intermediate art checkpoint, put `--portrait` before the title.
+This mode builds incrementally and requires all six static screenshots.
+Use the full clean build and sparring suite at phase boundaries.
+
 The pawn builds its Enhanced Input context from `Config/DefaultInput.ini`.
 Keep the existing button pairs together when extending the context. The
 automation suite exercises synthetic input. Check simultaneous presses and
@@ -118,10 +122,16 @@ The existing 24-bone rig drives the body and anatomical legs. Each pair
 of shorts hangs from the waistband and follows the thighs. Blue wears
 compression half-tights underneath. The boot shafts flex with the shins
 while the soles follow the original toe pivots. Both heads use sculpted
-eyelids, painted facial shading and a highlight mask. Short, tapered mesh
-locks follow the scalp on blue's crop and red's swept hair. Red also has
-short locks along the beard. These move rigidly with the skull. Expressions,
-fine skin textures and individual simulated hairs are still future work.
+eyelids. Blue's close fade follows the scalp surface. Red has tapered
+locks along the swept hair and beard. Hair moves with the skull.
+Facial expressions and strand simulation are still future work.
+
+Blue uses the color, normal and specular maps from Mindfront's
+`skin_male_african_middleage` in the [CC0 MakeHuman skins02 pack](https://static.makehumancommunity.org/assets/assetpacks/skins02.html).
+The material blends these maps with the eyes, crop and compression fabric
+using vertex alpha. Red retains the previous vertex shading for comparison.
+Install Git LFS and run `git lfs pull` after cloning to fetch the materials
+and textures before launching Unreal.
 
 Append `-BoxingPortrait` to the Mac tester command for a static art review
 with the drill and HUD paused. The camera starts at ringside, then moves
@@ -138,16 +148,18 @@ The source files credit Data Collection AB, Joel Palmius and Jonas Hauquier.
 Only the fitted mesh data is needed at runtime. No third-party character
 generator or network connection is required.
 
-The plain-text `.boxer` files start with the BXR3 tag, vertex count,
+The plain-text `.boxer` files start with a format tag, vertex count,
 triangle count, upper-body vertex count and four XYZ anchors for the head,
 shoulder, elbow and wrist. Upper-body vertices store a rest position in
-centimeters, head, arm and forearm weights, linear RGB bytes and a highlight
+centimeters, head, arm and forearm weights and linear RGB bytes. BXR3 adds a highlight
 byte (0 suppresses sheen, 255 preserves the original skin finish). The
 loader also accepts BXR2 files, which omit this last byte. Leg rows
 contain a local cross-section offset, negative distance from the hip,
 side (0 for left, 1 for right), two reserved zeros and linear RGB bytes.
-The final rows contain zero-based triangle
-indices in Unreal winding order.
+BXR4 uses a skin blend byte and U,V coordinates after RGB for both upper and
+leg rows. The triangles use zero-based indices in Unreal winding order.
+BXR4 then stores a seam count and pairs of source and duplicate vertex
+indices. Duplicates share lighting normals while preserving distinct UVs.
 
 ## Reading contact
 

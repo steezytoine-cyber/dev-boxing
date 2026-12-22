@@ -12,7 +12,8 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
     FString Data;
     if (!FFileHelper::LoadFileToString(Data, *Path)) return false;
     const bool bHasFinish = Data.StartsWith(TEXT("BXR3 "));
-    if (!bHasFinish && !Data.StartsWith(TEXT("BXR2 ")))
+    const bool bTextured = Data.StartsWith(TEXT("BXR4 "));
+    if (!bTextured && !bHasFinish && !Data.StartsWith(TEXT("BXR2 ")))
     {
         return false;
     }
@@ -63,8 +64,14 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
         P.Arm = Number();
         P.Forearm = Number();
         const FVector RGB = Vector();
-        // Store the highlight mask in the source alpha. Output stays opaque.
-        const double Finish = bHasFinish && I < UpperCount ? Number() : 255.;
+        // BXR4 alpha blends the skin maps with hair, eyes and compression gear.
+        const double Finish = (bTextured || (bHasFinish && I < UpperCount)) ? Number() : 255.;
+        if (bTextured)
+        {
+            const double U = Number();
+            const double V = Number();
+            UVs.Emplace(U, V);
+        }
         if (!bValid || RGB.GetMin() < 0 || RGB.GetMax() > 255 || Finish < 0. || Finish > 255. ||
             !FMath::IsWithinInclusive(P.Head,0.,1.) || !FMath::IsWithinInclusive(P.Arm,0.,1.) ||
             !FMath::IsWithinInclusive(P.Forearm,0.,1.)) return false;
@@ -78,7 +85,23 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
         if (!bValid || !Points.IsValidIndex(Index)) return false;
         Indices.Add(Index);
     }
-    auto* Material = LoadObject<UMaterialInterface>(nullptr,
+    if (bTextured)
+    {
+        const int32 SeamCount = int32(Number());
+        if (!bValid || SeamCount < 0 || SeamCount > Count) return false;
+        for (int32 I = 0; I < SeamCount; ++I)
+        {
+            const int32 First = int32(Number());
+            const int32 Duplicate = int32(Number());
+            if (!bValid || First < 0 || First >= Duplicate || Duplicate >= Count ||
+                Positions[First] != Positions[Duplicate]) return false;
+            Seams.Emplace(First, Duplicate);
+        }
+        Tangents.SetNum(Count);
+        for (FProcMeshTangent& T : Tangents) T.TangentX = FVector::ZeroVector;
+    }
+    auto* Material = LoadObject<UMaterialInterface>(nullptr, bTextured ?
+        TEXT("/Game/FighterArt/M_CornerBlue.M_CornerBlue") :
         TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
     if (!Material) return false;
     Shaded.SetNumUninitialized(Colors.Num());
@@ -93,6 +116,7 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
             HeadNormals[A] += N;
             HeadNormals[B] += N;
             HeadNormals[C] += N;
+            if (bTextured) AccumulateTangent(A,B,C);
         }
         else
         {
@@ -126,12 +150,31 @@ bool FBoxerSurface::Load(UProceduralMeshComponent* Mesh, bool bRed)
             }
         }
     }
+    if (bTextured)
+    {
+        HeadTangents.Reserve(UpperCount);
+        for (int32 I = 0; I < UpperCount; ++I) HeadTangents.Add(Tangents[I].TangentX);
+    }
     RebuildNormals(FQuat::Identity);
     Mesh->ClearAllMeshSections();
-    Mesh->CreateMeshSection(0, Positions, Indices, Normals, {}, Colors, {}, false);
+    Mesh->CreateMeshSection(0, Positions, Indices, Normals, UVs, Colors, Tangents, false);
     Mesh->SetMaterial(0,Material);
     UE_LOG(LogTemp, Display, TEXT("Loaded boxer surface %s (%d vertices, %d triangles)"), *Path, Count, Triangles);
     return true;
+}
+
+void FBoxerSurface::AccumulateTangent(int32 A, int32 B, int32 C)
+{
+    const FVector2D U = UVs[B]-UVs[A], V = UVs[C]-UVs[A];
+    const double Det = U.X*V.Y-U.Y*V.X;
+    if (FMath::Abs(Det) < 1.e-13) return;
+    const FVector Along = ((Positions[B]-Positions[A])*V.Y - (Positions[C]-Positions[A])*U.Y) / Det;
+    for (int32 I : {A,B,C})
+    {
+        Tangents[I].TangentX += Along.GetSafeNormal();
+        // Unreal's winding uses AC cross AB for the outward normal.
+        Tangents[I].bFlipTangentY = Det > 0.;
+    }
 }
 
 void FBoxerSurface::RebuildNormals(const FQuat& HeadRotation)
@@ -139,6 +182,10 @@ void FBoxerSurface::RebuildNormals(const FQuat& HeadRotation)
     Normals.Reset(Positions.Num());
     for (const FVector& N : HeadNormals) Normals.Add(HeadRotation.RotateVector(N));
     Normals.AddZeroed(Positions.Num()-UpperCount);
+    for (int32 I = 0; I < Tangents.Num(); ++I)
+    {
+        Tangents[I].TangentX = I < UpperCount ? HeadRotation.RotateVector(HeadTangents[I]) : FVector::ZeroVector;
+    }
     for (int32 I = 0; I < FlexibleIndices.Num(); I += 3)
     {
         const int32 A = FlexibleIndices[I], B = FlexibleIndices[I+1], C = FlexibleIndices[I+2];
@@ -146,8 +193,21 @@ void FBoxerSurface::RebuildNormals(const FQuat& HeadRotation)
         Normals[A] += N;
         Normals[B] += N;
         Normals[C] += N;
+        if (!UVs.IsEmpty()) AccumulateTangent(A,B,C);
     }
+    for (const FIntPoint& Pair : Seams) Normals[Pair.X] += Normals[Pair.Y];
+    for (const FIntPoint& Pair : Seams) Normals[Pair.Y] = Normals[Pair.X];
     for (FVector& N : Normals) N = N.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+    for (int32 I = 0; I < Tangents.Num(); ++I)
+    {
+        FVector& T = Tangents[I].TangentX;
+        T = FVector::VectorPlaneProject(T,Normals[I]);
+        if (!T.Normalize())
+        {
+            FVector Other;
+            Normals[I].FindBestAxisVectors(T, Other);
+        }
+    }
 }
 
 void FBoxerSurface::Deform(UProceduralMeshComponent* Mesh, const FBoxerSkeleton& Bones, bool bRed)
@@ -238,6 +298,11 @@ void FBoxerSurface::Deform(UProceduralMeshComponent* Mesh, const FBoxerSkeleton&
         }
     }
     RebuildNormals(Head.GetRotation());
+    if (!UVs.IsEmpty())
+    {
+        Mesh->UpdateMeshSection(0,Positions,Normals,UVs,Colors,Tangents);
+        return;
+    }
     // Keep the vertex color material's emissive contribution low in the
     // sockets and under the chin. Shape the bounce from the canvas and
     // rim from the windows with the deformed, world-oriented normals.

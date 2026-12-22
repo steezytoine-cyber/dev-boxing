@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+portrait=false
+if [[ ${1:-} == --portrait ]]; then
+    portrait=true
+    shift
+fi
 label=${1:?Pass a milestone title and explicit project paths}
 shift
 [[ $# -gt 0 && $(git branch --show-current) == main ]]
@@ -8,6 +13,7 @@ shift
 git diff --cached --quiet || { echo "Review staged edits before checkpointing"; exit 1; }
 for item in "$@"; do
     case "$item" in
+        Content/FighterArt/*.uasset) git check-attr filter -- "$item" | grep -q 'filter: lfs$' ;;
         Source/*|Config/*|Content/Boxers/*|Scripts/checkpoint-mac|README.md|BoxingDev.uproject) ;;
         *) exit 2 ;;
     esac
@@ -20,6 +26,11 @@ parent=$(git rev-parse HEAD)
 export GIT_INDEX_FILE="$review/index"
 git read-tree "$parent"
 git add -- "$@"
+for item in "$@"; do
+    if [[ "$item" == *.uasset ]]; then
+        git show ":$item" | grep -Fx 'version https://git-lfs.github.com/spec/v1'
+    fi
+done
 git diff --cached --check
 verify_tree() {
     git diff --quiet
@@ -31,15 +42,32 @@ engine="/Users/Shared/Epic Games/UE_5.5/Engine"
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 project="$PWD/BoxingDev.uproject"
 build=("$engine/Build/BatchFiles/Mac/Build.sh" BoxingDevEditor Mac Development "-Project=$project" "-architecture=$(uname -m)" -MaxParallelActions=1 -NoUBA)
-"${build[@]}" -Clean
+if ! $portrait; then "${build[@]}" -Clean; fi
 "${build[@]}"
 game=("$engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -unattended -nosplash -NoSound -NoP4 -NoSteam -NoAnalytics -NoLiveCoding -NoPython)
-"${game[@]}" -nullrhi -ExecCmds="Automation RunTests BoxingDev.Sparring" -TestExit="Automation Test Queue Empty" -abslog="$review/tests.log"
-grep -F 'Result={Success} Name={JabAndCounter}' "$review/tests.log"
-grep -F 'Automation Test Queue Empty' "$review/tests.log"
-grep -F 'Motion ' "$review/tests.log" | tail -4
-defer=$(printf 'DEFER %.0s' {1..120})
-"${game[@]}" -windowed -ResX=960 -ResY=540 -BoxingPerf -ExecCmds="${defer}Shot filename=Checkpoint-$parent.png -nosuffix,${defer}DEFER DEFER DEFER Quit" -abslog="$review/play.log"
+if $portrait; then
+    shots=""
+    for frame in 16 35 55 75 95 115; do
+        defer=$(printf 'DEFER %.0s' $(seq 1 "$frame"))
+        shots+="${defer}Shot filename=Art-${review##*/}-$frame.png -nosuffix,"
+    done
+    "${game[@]}" -windowed -ResX=960 -ResY=540 -BoxingPortrait -ExecCmds="${shots}${defer}DEFER DEFER DEFER Quit" -abslog="$review/play.log"
+    for frame in 16 35 55 75 95 115; do
+        [[ -s "Saved/Screenshots/MacEditor/Art-${review##*/}-$frame.png" ]]
+    done
+    for corner in blue red; do
+        read -r format vertices triangles upper < "Content/Boxers/$corner.boxer"
+        grep -F "Boxers/$corner.boxer ($vertices vertices, $triangles triangles)" "$review/play.log"
+    done
+    if grep -E 'Failed to compile Material|Failed to find object|Could not load boxer' "$review/play.log"; then exit 1; fi
+else
+    "${game[@]}" -nullrhi -ExecCmds="Automation RunTests BoxingDev.Sparring" -TestExit="Automation Test Queue Empty" -abslog="$review/tests.log"
+    grep -F 'Result={Success} Name={JabAndCounter}' "$review/tests.log"
+    grep -F 'Automation Test Queue Empty' "$review/tests.log"
+    grep -F 'Motion ' "$review/tests.log" | tail -4
+    defer=$(printf 'DEFER %.0s' {1..120})
+    "${game[@]}" -windowed -ResX=960 -ResY=540 -BoxingPerf -ExecCmds="${defer}Shot filename=Checkpoint-$parent.png -nosuffix,${defer}DEFER DEFER DEFER Quit" -abslog="$review/play.log"
+fi
 grep -F 'Boxing Enhanced Input ready:' "$review/play.log"
 grep -F 'Tracing Screenshot' "$review/play.log"
 grep -F 'LogExit: Exiting.' "$review/play.log"

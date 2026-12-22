@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ProceduralMeshComponent.h"
 
 class UProceduralMeshComponent;
 struct FBoxerSkeleton;
@@ -27,5 +28,10 @@ private:
     TArray<FVector> HeadNormals;
     TArray<FVector> Positions, Normals;
     TArray<FColor> Colors, Shaded;
+    TArray<FVector2D> UVs;
+    TArray<FIntPoint> Seams;
+    TArray<FProcMeshTangent> Tangents;
+    TArray<FVector> HeadTangents;
+    void AccumulateTangent(int32 A, int32 B, int32 C);
     void RebuildNormals(const FQuat& HeadRotation);
 };
