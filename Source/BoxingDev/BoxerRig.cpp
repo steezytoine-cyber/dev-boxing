@@ -289,8 +289,8 @@ void UBoxerRig::Build()
     Shape.Finish(Parts[Trunks], Belt);
 
     BuildProfile(false);
-    // Keep the legacy portrait fill on the red comparison model only.
-    Parts[Chest]->SetLightingChannels(true, false, false);
+    // Blue uses the textured skin fill. Red switches to the vertex-lit bounce.
+    Parts[Chest]->SetLightingChannels(true, false, true);
     auto* Bounce = NewObject<UPointLightComponent>(GetOwner());
     Bounce->SetupAttachment(this);
     Bounce->SetRelativeLocation(FVector(72,0,138));
@@ -336,7 +336,7 @@ void UBoxerRig::Build()
         // A wrapped wrist, curved palm and bound knuckle seam.
         Shape.Loft({{-16,5.5f,5.3f}, {-15.5f,6.4f,6.2f}, {-14.9f,6.7f,6.4f},
                     {-9,6.6f,6.4f}, {-8,6.5f,6.2f}, {-7,5.9f,5.8f}});
-        Shape.Oval(FVector(-3.1,-Sign*1.6,-1), 4.5f,5.1f,6.4f);
+        Shape.Oval(FVector(-2.24,-Sign*1.35,-1), 3.85f,4.9f,6.1f);
         Shape.Loft({{-7.9f,6.1f,6.1f}, {-7.55f,6.3f,6.3f}, {-7.3f,6.2f,6.1f}});
         Shape.Finish(Parts[LeadMitt + Offset], Binding);
         Shape.Loft({{-15.1f,6.79f,6.52f}, {-14.7f,6.81f,6.55f}});

@@ -231,11 +231,18 @@ void ABoxingGymMode::BuildGym()
     Rim->GetLightComponent()->SetLightColor({.56f,.78f,1.f});
     Rim->GetLightComponent()->SetIntensity(3.3f);
     Rim->GetLightComponent()->SetCastShadows(false);
-    // Broad ringside bounce keeps cheek and glove detail in the hood's shadow.
+    // Broad ringside bounce keeps cheek and glove detail in shadow.
     auto* Fill = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-9,-122,0));
     Fill->GetLightComponent()->SetLightColor({1.f,.91f,.82f});
     Fill->GetLightComponent()->SetIntensity(1.4f);
     Fill->GetLightComponent()->SetCastShadows(false);
+    // A low soft fill opposite the key reaches the eye sockets without
+    // raising the canvas, glove and shoulder highlights across the ring.
+    auto* SkinFill = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-16,-158,0));
+    SkinFill->GetLightComponent()->SetLightingChannels(false, false, true);
+    SkinFill->GetLightComponent()->SetLightColor({.94f,.97f,1.f});
+    SkinFill->GetLightComponent()->SetIntensity(2.65f);
+    SkinFill->GetLightComponent()->SetCastShadows(false);
     for (float Side : {-1.f, 1.f})
     {
         auto* Lamp = NewObject<UPointLightComponent>(Room);

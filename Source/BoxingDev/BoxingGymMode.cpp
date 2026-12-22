@@ -278,7 +278,7 @@ void ABoxingFighter::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult)
         Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
         Settings.AutoExposureApplyPhysicalCameraExposure = false;
         Settings.bOverride_AutoExposureBias = true;
-        Settings.AutoExposureBias = .72f;
+        Settings.AutoExposureBias = 1.26f;
         Settings.bOverride_DepthOfFieldFocalDistance = true;
         Settings.DepthOfFieldFocalDistance = FVector::Distance(OutResult.Location, Target);
         Settings.bOverride_DepthOfFieldFstop = true;
