@@ -2,19 +2,28 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 portrait=false
+movement=false
 if [[ ${1:-} == --portrait ]]; then
     portrait=true
+    shift
+elif [[ ${1:-} == --movement ]]; then
+    movement=true
     shift
 fi
 label=${1:?Pass a milestone title and explicit project paths}
 shift
-[[ $# -gt 0 && $(git branch --show-current) == main ]]
+branch=$(git branch --show-current)
+[[ $# -gt 0 && ( "$branch" == main || "$branch" == codex/phase-* ) ]]
+if $movement; then
+    [[ "$branch" == codex/phase-01-movement ]]
+    [[ $(git hash-object Config/DefaultInput.ini) == 58b01f62b8e662da176f0d2ef444cc1bf91b944a ]]
+fi
 [[ $(git remote get-url --push origin) == git@github.com:steezytoine-cyber/dev-boxing.git ]]
 git diff --cached --quiet || { echo "Review staged edits before checkpointing"; exit 1; }
 for item in "$@"; do
     case "$item" in
         Content/FighterArt/*.uasset) git check-attr filter -- "$item" | grep -q 'filter: lfs$' ;;
-        Source/*|Config/*|Content/Boxers/*|Scripts/checkpoint-mac|README.md|BoxingDev.uproject) ;;
+        Source/*|Config/*|Content/Boxers/*|Scripts/checkpoint-mac|Scripts/movement-mac|README.md|PROJECT_STATUS.md|BoxingDev.uproject) ;;
         *) exit 2 ;;
     esac
     [[ -f "$item" && ! -L "$item" ]]
@@ -33,6 +42,7 @@ for item in "$@"; do
 done
 git diff --cached --check
 verify_tree() {
+    [[ $(git branch --show-current) == "$branch" ]]
     git diff --quiet
     [[ -z $(git ls-files --others --exclude-standard -- Source Config Content) ]]
     [[ $(git rev-parse HEAD) == "$parent" ]]
@@ -42,7 +52,7 @@ engine="/Users/Shared/Epic Games/UE_5.5/Engine"
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 project="$PWD/BoxingDev.uproject"
 build=("$engine/Build/BatchFiles/Mac/Build.sh" BoxingDevEditor Mac Development "-Project=$project" "-architecture=$(uname -m)" -MaxParallelActions=1 -NoUBA)
-if ! $portrait; then "${build[@]}" -Clean; fi
+if ! $portrait && ! $movement; then "${build[@]}" -Clean; fi
 "${build[@]}"
 game=("$engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -unattended -nosplash -NoSound -NoP4 -NoSteam -NoAnalytics -NoLiveCoding -NoPython)
 if $portrait; then
@@ -61,12 +71,26 @@ if $portrait; then
     done
     if grep -E 'Failed to compile Material|Failed to find object|Could not load boxer' "$review/play.log"; then exit 1; fi
 else
-    "${game[@]}" -nullrhi -ExecCmds="Automation RunTests BoxingDev.Sparring" -TestExit="Automation Test Queue Empty" -abslog="$review/tests.log"
+    suite=BoxingDev.Sparring
+    if $movement; then suite=BoxingDev.; fi
+    "${game[@]}" -nullrhi -ExecCmds="Automation RunTests $suite" -TestExit="Automation Test Queue Empty" -abslog="$review/tests.log"
     grep -F 'Result={Success} Name={JabAndCounter}' "$review/tests.log"
     grep -F 'Automation Test Queue Empty' "$review/tests.log"
     grep -F 'Motion ' "$review/tests.log" | tail -4
     defer=$(printf 'DEFER %.0s' {1..120})
-    "${game[@]}" -windowed -ResX=960 -ResY=540 -BoxingPerf -ExecCmds="${defer}Shot filename=Checkpoint-$parent.png -nosuffix,${defer}DEFER DEFER DEFER Quit" -abslog="$review/play.log"
+    quit="${defer}DEFER DEFER DEFER Quit"
+    if $movement; then
+        grep -F 'Result={Success} Name={PlantAndRecover}' "$review/tests.log"
+        grep -F 'Footwork ' "$review/tests.log" | tail -4
+        game+=(-BoxingMovement)
+        quit="$(printf 'DEFER %.0s' {1..840})Quit"
+    fi
+    "${game[@]}" -windowed -ResX=960 -ResY=540 -BoxingPerf -ExecCmds="${defer}Shot filename=Checkpoint-$parent.png -nosuffix,$quit" -abslog="$review/play.log"
+    if $movement; then
+        grep -F 'Gym performance:' "$review/play.log"
+        grep -F 'Gym timings:' "$review/play.log"
+        grep -F 'Boxing Enhanced Input ready: 30 mappings' "$review/play.log"
+    fi
 fi
 grep -F 'Boxing Enhanced Input ready:' "$review/play.log"
 grep -F 'Tracing Screenshot' "$review/play.log"
@@ -78,7 +102,17 @@ unset GIT_INDEX_FILE
 git diff --cached --quiet
 git add -- "$@"
 [[ $(git write-tree) == "$tree" ]]
-git commit -m "$label"
-git push origin HEAD:refs/heads/main
-[[ $(git rev-parse HEAD) == $(git ls-remote origin refs/heads/main | cut -f1) ]]
+if $movement; then
+    {
+        printf '%s\n\n' "$label"
+        grep -E 'LogAutomationController: (Footwork|Motion) [0-9]+ FPS' "$review/tests.log" | sed 's/.*LogAutomationController: //'
+        grep -E 'Gym (performance|timings):' "$review/play.log" | sed 's/.*LogTemp: Display: //'
+        printf '%s\n' 'Local Mac movement gym at 960x540. Physical controller feel pending.'
+    } > "$review/message"
+    git commit -F "$review/message"
+else
+    git commit -m "$label"
+fi
+git push -u origin "HEAD:refs/heads/$branch"
+[[ $(git rev-parse HEAD) == $(git ls-remote origin "refs/heads/$branch" | cut -f1) ]]
 git status -sb

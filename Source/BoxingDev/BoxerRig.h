@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "BoxingPunch.h"
 #include "BoxerSkeleton.h"
+#include "BoxingFootwork.h"
 #include "Components/SceneComponent.h"
 #include "BoxerRig.generated.h"
 
@@ -22,7 +23,7 @@ public:
     void SwapFeet();
     bool IsSouthpaw() const { return bSouthpaw; }
     bool ChangingStance() const { return SwitchTime < SwitchDuration; }
-    bool FeetReady() const { return MovingFoot == INDEX_NONE && !ChangingStance(); }
+    bool FeetReady() const { return Gait.MovingFoot == INDEX_NONE && !ChangingStance(); }
     float SwitchBlend() const { return FMath::SmoothStep(0.f, SwitchDuration, SwitchTime); }
     FVector InStance(FVector Point) const;
     void SetImpactColor(FLinearColor Color);
@@ -52,11 +53,6 @@ private:
     static constexpr float SwitchDuration = .32f;
     float SwitchTime = SwitchDuration;
     bool bSouthpaw = false;
-    FVector Feet[2];
-    FVector LiftOff;
-    FVector Landing;
-    int32 MovingFoot = INDEX_NONE;
-    float StepPhase = 0.f;
-    float Lift = 0.f;
+    FBoxingFootwork Gait;
     float Breath = 0.f;
 };

@@ -21,6 +21,26 @@ The separate `./play-boxing` shortcut launches the last packaged copy under
 `Saved/Packaged`. It can be older than the tester. Run `./play-boxing --refresh`
 to rebuild, package and launch that copy.
 
+### Movement gym
+
+Run `./Scripts/movement-mac` after building the editor module. This starts a
+960 × 540 window with a partner who holds guard and never throws. The same
+drill runs on Windows by adding `-BoxingMovement -BoxingPerf` to the editor's
+`-game` command. The regular gym keeps its scripted exchanges.
+
+1. With **FOOTWORK / FIXED** displayed, tap sideways, hold a diagonal,
+   reverse it and release. Check that the supporting shoe stays still and
+   the knees bend as the hips travel over the feet.
+2. Circle in both directions. Throw a jab during a step and lean as the hand
+   recovers. The planted foot can pivot on the ball during a committed punch.
+3. Switch stance with D-pad Down or V. Repeat, then use D-pad Up or P to
+   track a moving partner. Check whether a short correction feels too long.
+
+Press Command-Q to exit. The Mac launcher writes `Saved/Logs/Movement.log`.
+After 15 seconds, each ten-second sample reports frame timing and the number
+of frames in focus. Pose time covers both fighters inside game-thread time.
+GPU time of -1 means no sample was available. Keep the window in front.
+
 For Windows, install Unreal Engine 5.5.4 and Visual Studio 2022 with the
 **Game development with C++** workload and a Windows SDK. Clone this private
 repository using your GitHub account, open `BoxingDev.uproject`, build the
@@ -99,16 +119,18 @@ pulls back as the gap opens.
 
 Run `Scripts/checkpoint-mac "Phase N - milestone title" path/to/file ...`
 from the repository root with each changed project file listed explicitly.
-The script uses a temporary Git index, cleans and rebuilds the project
-module for the host architecture, runs the sparring suite, and launches
-a small window for an automatic screenshot. It commits the reviewed paths
-and pushes to the private main branch only after those checks succeed.
+The script uses a temporary Git index. Its default mode cleans and rebuilds
+the project module, runs sparring automation, then checks a small window.
+It commits the reviewed paths and pushes to the matching private branch
+(`main` or `codex/phase-*`) only after those checks succeed.
 The script prints its log directory. Compare the remote revision before
 retrying an interrupted push.
 
 For an intermediate art checkpoint, put `--portrait` before the title.
 This mode builds incrementally and requires all six static screenshots.
-Use the full clean build and sparring suite at phase boundaries.
+On `codex/phase-01-movement`, use `--movement` before the title for an
+incremental build, input-file integrity check, both movement and sparring
+tests, and a timed launch in the movement gym.
 
 The pawn builds its Enhanced Input context from `Config/DefaultInput.ini`.
 Keep the existing button pairs together when extending the context. The

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Launch the built editor module directly. This does not cook or install anything.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+engine="${BOXING_UNREAL_DIR:-/Users/Shared/Epic Games/UE_5.5}"
+editor="$engine/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
+if [[ ! -x "$editor" || ! -f Binaries/Mac/UnrealEditor-BoxingDev.dylib ]]; then
+    echo "Build BoxingDevEditor for this Mac before starting the movement gym." >&2
+    exit 1
+fi
+if pgrep -x UnrealEditor >/dev/null; then
+    echo "Close the running Unreal Editor or tester first to avoid a second instance." >&2
+    exit 1
+fi
+mkdir -p Saved/Logs
+exec "$editor" "$PWD/BoxingDev.uproject" -game -windowed -ResX=960 -ResY=540 \
+    -nosplash -NoSound -NoLiveCoding -NoSteam -NoAnalytics -NoP4 -BoxingMovement -BoxingPerf \
+    -abslog="$PWD/Saved/Logs/Movement.log"

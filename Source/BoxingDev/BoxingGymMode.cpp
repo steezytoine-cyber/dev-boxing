@@ -1,5 +1,8 @@
 #include "BoxingGymMode.h"
 #include "BoxerRig.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "RenderTimer.h"
+#include "RHI.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
@@ -179,6 +182,8 @@ void ABoxingFighter::PostInitializeComponents()
     }
     if (FParse::Param(FCommandLine::Get(), TEXT("BoxingPortrait"))) PortraitFrame = 0;
     bMeasureFrames = FParse::Param(FCommandLine::Get(), TEXT("BoxingPerf"));
+    bMovementDrill = FParse::Param(FCommandLine::Get(), TEXT("BoxingMovement"));
+    if (bMovementDrill) bMobilePartner = false;
     Rig->Build();
     UpdatePose();
 }
@@ -610,6 +615,15 @@ void ABoxingFighter::RecordFrame()
     if (LastFrame >= WarmupEnd)
     {
         FrameSamples.Add((Now - LastFrame) * 1000.);
+        FocusSamples += FPlatformApplicationMisc::IsThisApplicationForeground() ? 1 : 0;
+        GameMs += FPlatformTime::ToMilliseconds(GGameThreadTime);
+        DrawMs += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+        PoseMs += LastPoseMs;
+        if (GGPUFrameTime)
+        {
+            GpuMs += FPlatformTime::ToMilliseconds(GGPUFrameTime);
+            ++GpuSamples;
+        }
         if (Now - WarmupEnd >= 10.)
         {
             FrameSamples.Sort();
@@ -617,6 +631,10 @@ void ABoxingFighter::RecordFrame()
             const int32 P95 = FMath::CeilToInt(Count * .95) - 1;
             UE_LOG(LogTemp, Display, TEXT("Gym performance: %d frames over %.2f s, %.1f FPS, median %.1f ms, p95 %.1f ms"),
                 Count, Now - WarmupEnd, Count / (Now - WarmupEnd), FrameSamples[Count / 2], FrameSamples[P95]);
+            UE_LOG(LogTemp, Display, TEXT("Gym timings: foreground %d/%d, average game %.2f ms, draw %.2f ms, poses %.2f ms, GPU %.2f ms (%d samples)"),
+                FocusSamples, Count, GameMs/Count, DrawMs/Count, PoseMs/Count, GpuSamples ? GpuMs/GpuSamples : -1., GpuSamples);
+            GameMs = DrawMs = PoseMs = GpuMs = 0.;
+            FocusSamples = GpuSamples = 0;
             FrameSamples.Reset();
             WarmupEnd = Now;
         }
@@ -703,7 +721,7 @@ void ABoxingFighter::AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D 
             Glove->SetWorldLocation(GloveBeforeStep);
         }
         AdvanceGuard(Dt);
-        AdvancePartner(Dt);
+        if (!bMovementDrill) AdvancePartner(Dt);
         AdvancePlayerPunch(Dt);
         Rig->Step(Dt, FootVelocity);
         if (bSwitching)
@@ -716,23 +734,21 @@ void ABoxingFighter::AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D 
         }
         Opponent->Rig->Step(Dt, Opponent->FootVelocity);
     }
+    const double StartPose = bMeasureFrames ? FPlatformTime::Seconds() : 0.;
     UpdatePose();
     Opponent->UpdatePose();
+    if (bMeasureFrames) LastPoseMs = (FPlatformTime::Seconds() - StartPose) * 1000.;
 }
 
 void ABoxingFighter::MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D TargetLean)
 {
     const FVector Start = GetActorLocation();
     const FVector Direction(Step.X, -Step.Y, 0);
-    const double Forward = FVector::DotProduct(GetActorForwardVector(), Direction.GetSafeNormal());
-    const double Speed = 128. + FMath::Abs(Forward) * (Forward >= 0 ? 32. : 12.);
     const FPunchMotion& Motion = MotionFor(CurrentPunch);
     // Carry momentum into the punch, plant at extension and regain steering on recovery.
     const float Mobility = PunchTime < 0.f ? 1.f :
         FMath::Lerp(Motion.Mobility, 1.f, FMath::SmoothStep(Motion.Peak, Motion.Duration, PunchTime));
-    const FVector Desired = Direction * Speed * Mobility;
-    const float Acceleration = Desired.SizeSquared() < FootVelocity.SizeSquared() ? 1800.f : 1250.f;
-    FootVelocity += (Desired - FootVelocity).GetClampedToMaxSize(Acceleration * DeltaSeconds);
+    FootVelocity = FBoxingFootwork::TravelVelocity(FootVelocity, Direction, GetActorForwardVector(), Mobility, DeltaSeconds);
     FVector Position = Start + FootVelocity * DeltaSeconds;
     const FVector Away = Position - Opponent->GetActorLocation();
     if (Away.SizeSquared2D() < FMath::Square(FighterSpacing))
@@ -1062,7 +1078,7 @@ EDrillCue ABoxingFighter::GetDrillCue() const
     {
         return LastResult;
     }
-    return !bMobilePartner && GetDistanceTo(Opponent) > PartnerRange ? EDrillCue::StepCloser : EDrillCue::None;
+    return !bMovementDrill && !bMobilePartner && GetDistanceTo(Opponent) > PartnerRange ? EDrillCue::StepCloser : EDrillCue::None;
 }
 
 FString ABoxingFighter::GetContactLabel() const
@@ -1109,7 +1125,9 @@ void ABoxingDrillHUD::DrawHUD()
              StanceWidth + 22 * Unit, StanceHeight + 12 * Unit);
     DrawRect(FLinearColor(.06f, .48f, .96f), 20 * Unit, Bottom - 6 * Unit, 3 * Unit, StanceHeight + 12 * Unit);
     DrawText(Stance, FLinearColor::White, 32 * Unit, Bottom, SmallFont, Unit);
-    const FString PartnerLabel = Fighter->IsPartnerMoving() ? TEXT("MOVING PARTNER") : TEXT("FIXED PARTNER");
+    const FString PartnerLabel = Fighter->IsMovementDrill()
+        ? (Fighter->IsPartnerMoving() ? TEXT("FOOTWORK  /  MOVING") : TEXT("FOOTWORK  /  FIXED"))
+        : (Fighter->IsPartnerMoving() ? TEXT("MOVING PARTNER") : TEXT("FIXED PARTNER"));
     float TextWidth, TextHeight;
     GetTextSize(PartnerLabel, TextWidth, TextHeight, SmallFont, Unit);
     const float Right = Canvas->SizeX - 20 * Unit;

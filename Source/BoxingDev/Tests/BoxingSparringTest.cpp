@@ -236,8 +236,8 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
                 Boxer->LeadGlove->GetRelativeLocation().Equals(Boxer->Rig->InStance(InitialLead), .01) &&
                 Boxer->RearGlove->GetRelativeLocation().Equals(Boxer->Rig->InStance(InitialRear), .01));
         };
-        const FVector LeftBoot = Boxer->Rig->Feet[0];
-        const FVector RightBoot = Boxer->Rig->Feet[1];
+        const FVector LeftBoot = Boxer->Rig->Gait.Feet[0];
+        const FVector RightBoot = Boxer->Rig->Gait.Feet[1];
         for (bool bSouthpaw : {false, true})
         {
             if (bSouthpaw)
@@ -245,11 +245,11 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
                 Boxer->SwitchStance();
                 Advance(.08f, Neutral);
                 TestTrue(TEXT("Switch steps back with the old lead and keeps the other boot down"),
-                    Boxer->Rig->Feet[0].Z > LeftBoot.Z && Boxer->Rig->Feet[1].Equals(RightBoot, .01));
+                    Boxer->Rig->Gait.Feet[0].Z > LeftBoot.Z && Boxer->Rig->Gait.Feet[1].Equals(RightBoot, .01));
                 Advance(.32f, Neutral);
                 TestTrue(TEXT("Southpaw sets the right hand and foot forward"),
                     Boxer->GetStanceLabel() == TEXT("SOUTHPAW") &&
-                    Boxer->Rig->Feet[1].X > Boxer->Rig->Feet[0].X &&
+                    Boxer->Rig->Gait.Feet[1].X > Boxer->Rig->Gait.Feet[0].X &&
                     Boxer->LeadGlove->GetRelativeLocation().Y > 0);
             }
             for (bool bBody : {false, true})
@@ -292,7 +292,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Boxer->SwitchStance();
         Advance(.40f, Neutral);
         TestTrue(TEXT("Orthodox stance recovers both original foot plants"),
-            Boxer->Rig->Feet[0].Equals(LeftBoot, .01) && Boxer->Rig->Feet[1].Equals(RightBoot, .01));
+            Boxer->Rig->Gait.Feet[0].Equals(LeftBoot, .01) && Boxer->Rig->Gait.Feet[1].Equals(RightBoot, .01));
 
         // Opposite hands can be pressed within the chord window to queue a mixed-height one-two.
         Boxer->PunchButton(EPunch::Jab, true);
@@ -357,7 +357,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
 
         const auto* RearBoot = Boxer->Rig->Parts.FindByPredicate([Boxer](const auto& Part)
         {
-            return Part->GetComponentLocation().Equals(Boxer->Rig->Feet[1], .01);
+            return Part->GetComponentLocation().Equals(Boxer->Rig->Gait.Feet[1], .01);
         });
         if (!TestNotNull(TEXT("Rear boot is at the planted foot"), RearBoot))
         {
@@ -507,19 +507,26 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         Advance(.5f, Neutral);
         const FVector2D SideStep(0, 1);
         const FVector Origin = Boxer->GetActorLocation();
-        const FVector Rear = Boxer->Rig->Feet[1];
+        const FVector Rear = Boxer->Rig->Gait.Feet[1];
+        auto RearToe = [&]()
+        {
+            const FVector Local = Boxer->Rig->Bones.Pose[FBoxerSkeleton::BallR].GetLocation();
+            return Boxer->Rig->GetComponentTransform().TransformPosition(Local);
+        };
+        const FVector PlantedToe = RearToe();
         Advance(.03f, Neutral, SideStep);
         TestTrue(TEXT("Weight builds before full step speed"),
             Boxer->FootVelocity.Size2D() > 0 && Boxer->FootVelocity.Size2D() < 90);
         Advance(.07f, Neutral, SideStep);
         const double FreeTravel = FVector::Dist2D(Origin, Boxer->GetActorLocation());
         TestTrue(TEXT("Support boot stays planted during the first step"),
-            Rear.Equals(Boxer->Rig->Feet[1], .01) && Boxer->Rig->Feet[0].Z > Rear.Z);
+            Rear.Equals(Boxer->Rig->Gait.Feet[1], .01) && Boxer->Rig->Gait.Feet[0].Z > Rear.Z);
+        TestTrue(TEXT("Support toe stays fixed as torso tracks opponent"), RearToe().Equals(PlantedToe,.05));
         Advance(.55f, Neutral);
         TestTrue(TEXT("Both boots settle after release"), Boxer->FootVelocity.IsNearlyZero() &&
-            Boxer->Rig->MovingFoot == INDEX_NONE &&
-            Boxer->Rig->Feet[0].Equals(Boxer->Rig->StancePoint(0), .51) &&
-            Boxer->Rig->Feet[1].Equals(Boxer->Rig->StancePoint(1), .51));
+            Boxer->Rig->Gait.MovingFoot == INDEX_NONE &&
+            Boxer->Rig->Gait.Feet[0].Equals(Boxer->Rig->StancePoint(0), .51) &&
+            Boxer->Rig->Gait.Feet[1].Equals(Boxer->Rig->StancePoint(1), .51));
 
         const FVector Planted = Boxer->GetActorLocation();
         const FRotator Aim = Boxer->GetActorRotation();
@@ -559,10 +566,10 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
                 Blue->AdvanceDrill(Seconds / Frames, Neutral, Lean);
             }
         };
-        const FVector StartBoot = Red->Rig->Feet[1];
+        const FVector StartBoot = Red->Rig->Gait.Feet[1];
         Run(.12f);
         TestTrue(TEXT("Partner takes a planted step toward range"),
-            Red->GetActorLocation().X < 105 && Red->Rig->Feet[1].Equals(StartBoot,.1));
+            Red->GetActorLocation().X < 105 && Red->Rig->Gait.Feet[1].Equals(StartBoot,.1));
         Run(1.55f);
         TestTrue(TEXT("Partner closes distance then circles"),
             Blue->GetDistanceTo(Red) < 110 && FMath::Abs(Red->GetActorLocation().Y) > 8);

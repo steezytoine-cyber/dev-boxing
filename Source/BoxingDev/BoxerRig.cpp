@@ -16,7 +16,6 @@ enum EPart
 };
 constexpr int32 SideStride = RearThigh - LeadThigh;
 constexpr int32 Segments = 32;
-constexpr float StepDuration = 0.135f;
 
 struct FSlice
 {
@@ -356,8 +355,8 @@ void UBoxerRig::Build()
                     {2.25f,3.11f,2.79f,-4.53f},{4.3f,2.1f,1.74f,-4.4f},{5.1f,.7f,.6f,-4.1f}},
                     FVector(0,-Sign*5.2,0));
         Shape.Finish(Parts[LeadMitt + Offset], Kit);
-        Feet[Side] = StancePoint(Side);
     }
+    Gait.Reset(GetComponentTransform(), bSouthpaw);
 }
 
 void UBoxerRig::BuildProfile(bool bRed)
@@ -403,58 +402,14 @@ void UBoxerRig::SwapFeet()
 
 FVector UBoxerRig::StancePoint(int32 Side) const
 {
-    const bool bLead = Side == (bSouthpaw ? 1 : 0);
-    const FVector Anchor = InStance(bLead ? FVector(24,-16,0) : FVector(-26,16,0));
-    FVector Point = GetComponentTransform().TransformPosition(Anchor);
-    Point.X = FMath::Clamp(Point.X, -284., 284.);
-    Point.Y = FMath::Clamp(Point.Y, -284., 284.);
-    return Point;
+    return FBoxingFootwork::Anchor(GetComponentTransform(), Side, bSouthpaw);
 }
 
 void UBoxerRig::Step(float DeltaSeconds, const FVector& WorldVelocity)
 {
     SwitchTime = FMath::Min(SwitchDuration, SwitchTime + DeltaSeconds);
     Breath = FMath::Fmod(Breath + DeltaSeconds * 3.1f, 2.f * PI);
-    if (MovingFoot == INDEX_NONE)
-    {
-        const double LeftError = FVector::Dist2D(Feet[0], StancePoint(0));
-        const double RightError = FVector::Dist2D(Feet[1], StancePoint(1));
-        const bool bWalking = WorldVelocity.SizeSquared2D() > 25;
-        if (FMath::Max(LeftError, RightError) < (bWalking ? 4. : 0.5))
-        {
-            return;
-        }
-        // Choose the opening foot by direction. A small turn toward the opponent
-        // otherwise makes the outside boot appear farther from its stance.
-        if (bWalking && FMath::Max(LeftError, RightError) < 8.)
-        {
-            const FVector Direction = GetComponentTransform().InverseTransformVectorNoScale(WorldVelocity);
-            const float Forward = bSouthpaw ? -Direction.X : Direction.X;
-            MovingFoot = Forward - Direction.Y >= 0 ? 0 : 1;
-        }
-        else if (ChangingStance() && FMath::Min(LeftError, RightError) > 25.)
-        {
-            // Step the old lead foot back first, then bring the new lead forward.
-            MovingFoot = bSouthpaw ? 0 : 1;
-        }
-        else
-        {
-            MovingFoot = LeftError > RightError ? 0 : 1;
-        }
-        LiftOff = Feet[MovingFoot];
-        Landing = StancePoint(MovingFoot) + WorldVelocity * StepDuration * 1.4f;
-        Landing.X = FMath::Clamp(Landing.X, -284., 284.);
-        Landing.Y = FMath::Clamp(Landing.Y, -284., 284.);
-        StepPhase = 0.f;
-    }
-    StepPhase = FMath::Min(1.f, StepPhase + DeltaSeconds / StepDuration);
-    Lift = 4.f * StepPhase * (1.f - StepPhase);
-    Feet[MovingFoot] = FMath::Lerp(LiftOff, Landing, FMath::SmoothStep(0.f, 1.f, StepPhase));
-    Feet[MovingFoot].Z += Lift * 5.f;
-    if (StepPhase >= 1.f)
-    {
-        MovingFoot = INDEX_NONE;
-    }
+    Gait.Advance(GetComponentTransform(), WorldVelocity, bSouthpaw, ChangingStance(), DeltaSeconds);
 }
 
 void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector& LeadHand,
@@ -476,17 +431,52 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
     const float Direction = bRear ? -Mirror : Mirror;
     const float HipTurn = (bRear ? 35.f : 11.f) * Push + 13 * Hook - 11 * Windup;
     const float ChestTurn = (bRear ? 60.f : 32.f) * Turn + 11 * Hook - 16 * Windup;
-    const float Shift = MovingFoot == INDEX_NONE ? 0.f : (MovingFoot == 0 ? 1.f : -1.f) * Lift;
-    const FVector Hip((bRear ? 6 : 4) * Push - 2 * Windup, 3 * Shift - Mirror * 3 * RearDrive,
+    // Shift over the support leg in proportion to actual clearance.
+    const int32 Swing = Gait.MovingFoot;
+    const float Lift = Swing == INDEX_NONE ? 0.f :
+        FMath::Clamp(float(Gait.Feet[Swing].Z - GetComponentLocation().Z) / 4.2f, 0.f, 1.f);
+    const float Shift = Swing == 0 ? Lift : -Lift;
+    FVector Hip((bRear ? 6 : 4) * Push - 2 * Windup, 3 * Shift - Mirror * 3 * RearDrive,
                       84 - 2 * Lift + RearDrive - Dip * .8f - 2 * Windup - 4 * Fold);
     const FVector Shoulder = Body.TransformPosition(FVector(
         6 + (bRear ? 9 : 5) * Turn + 3 * Upper - 3 * Windup + Reaction.X * .53,
         2 * Shift - Mirror * 2 * RearDrive + Reaction.Y * .42,
         29 + Sway - Lift + 3 * RearDrive + 3 * Upper + Reaction.Z * .52 - 2 * Fold - 2 * Windup));
+    const FRotator HipRotation(0, 10 * Stance + Direction * HipTurn, 0);
+    // Plan the toe pivots before solving the pelvis. Keep some bend in the
+    // support knee as the body travels past a boot, especially on reversals.
+    const FVector Toe(18, 0, 0);
+    FTransform Soles[2];
+    FVector Ankles[2];
+    float Pivots[2];
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const float Sign = Side == 0 ? -1.f : 1.f;
+        const FVector Plant = GetComponentTransform().InverseTransformPosition(Gait.Feet[Side]);
+        const float Pivot = Side == (bSouthpaw ? 0 : 1) ? RearDrive : (Punch == EBoxingPunch::LeadHook ? .7f * Push : 0.f);
+        // Cancel body yaw on a planted boot. A punch may still pivot on its toe.
+        const FRotator Rest(0, FRotator::NormalizeAxis(Gait.Yaw[Side] - GetComponentRotation().Yaw), 0);
+        const FRotator Boot(-15 * Pivot, Rest.Yaw - Sign * 34 * Pivot, 0);
+        // Rotate around the toe so the heel lifts without sliding the forefoot.
+        const FVector Sole = Plant + Rest.RotateVector(Toe) - Boot.RotateVector(Toe);
+        const FVector Ankle = Sole + Boot.RotateVector(FVector(0, 0, 8));
+        Soles[Side] = FTransform(Boot, Sole);
+        Ankles[Side] = Ankle;
+        Pivots[Side] = Pivot;
+    }
+    const FVector Midpoint = (Ankles[0]+Ankles[1])*.5;
+    Hip += FVector(Midpoint.X+1., Midpoint.Y, 0.).GetClampedToMaxSize(12.) * .38;
+    const double LowestHip = Hip.Z - 8.;
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const FVector Socket = Hip + HipRotation.RotateVector(FVector(0, Side ? 9 : -9, 0));
+        const double HorizontalSq = FVector::DistSquared2D(Socket,Ankles[Side]);
+        const double Limit = Ankles[Side].Z + FMath::Sqrt(FMath::Max(0.,84.*84. - HorizontalSq));
+        Hip.Z = FMath::Clamp(Limit,LowestHip,Hip.Z);
+    }
     const FVector Spine = (Shoulder - Hip).GetSafeNormal();
     const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(18 * Stance + Direction * ChestTurn + TwistBack));
     const FQuat RibRotation = FQuat::FindBetweenNormals(FVector::UpVector, Spine) * Twist;
-    const FRotator HipRotation(0, 10 * Stance + Direction * HipTurn, 0);
     using B = FBoxerSkeleton;
     Bones.Set(B::Root, FTransform::Identity);
     Bones.Set(B::Pelvis, FTransform(HipRotation, Hip));
@@ -512,21 +502,15 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
     {
         const int32 Offset = Side * SideStride;
         const float Sign = Side == 0 ? -1.f : 1.f;
-        const FVector Plant = GetComponentTransform().InverseTransformPosition(Feet[Side]);
         const bool bRearSide = Side == (bSouthpaw ? 0 : 1);
-        const float Pivot = bRearSide ? RearDrive : (Punch == EBoxingPunch::LeadHook ? .7f * Push : 0.f);
-        const FRotator Rest(0, Sign * 19.5f + Stance * 12.5f, 0);
-        const FRotator Boot(-15 * Pivot, Rest.Yaw - Sign * 34 * Pivot, 0);
-        // Rotate around the toe so the heel lifts without sliding the forefoot.
-        const FVector Toe(18, 0, 0);
-        const FVector Sole = Plant + Rest.RotateVector(Toe) - Boot.RotateVector(Toe);
-        const FVector Ankle = Sole + Boot.RotateVector(FVector(0, 0, 8));
+        const float Pivot = Pivots[Side];
+        const FVector Ankle = Ankles[Side];
         const FVector Socket = Hip + HipRotation.RotateVector(FVector(0, Sign * 9, 0));
         const FVector Knee = Joint(Socket, Ankle, FVector(1, Sign * (.45f - .38f * Pivot), 0), 43, 42);
         const int32 Limb = Side * B::SideStride;
         Bones.Set(B::ThighL + Limb, Segment(Socket, Knee));
         Bones.Set(B::CalfL + Limb, Segment(Knee, Ankle));
-        Bones.Set(B::FootL + Limb, FTransform(Boot, Sole));
+        Bones.Set(B::FootL + Limb, Soles[Side]);
         Bones.Attach(B::BallL + Limb, FTransform(Toe));
         FitShorts(Parts[LeadThigh + Offset], Bones.Pose[B::Pelvis], Side, Socket, Knee, bRedCorner);
         FitBoot(Parts[LeadShin + Offset], Bones.Pose[B::FootL + Limb], Knee);

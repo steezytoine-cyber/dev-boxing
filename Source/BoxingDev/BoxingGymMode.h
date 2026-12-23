@@ -27,6 +27,7 @@ public:
     EDrillCue GetDrillCue() const;
     FString GetContactLabel() const;
     FString GetStanceLabel() const;
+    bool IsMovementDrill() const { return bMovementDrill; }
     bool IsPartnerMoving() const { return bMobilePartner; }
     virtual void CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult) override;
 
@@ -136,7 +137,12 @@ private:
     FVector RaisedLead = FVector::ZeroVector;
     FVector RaisedRear = FVector::ZeroVector;
     int32 PortraitFrame = INDEX_NONE;
+    bool bMovementDrill = false;
     bool bMeasureFrames = false;
+    int32 FocusSamples = 0;
+    double GameMs = 0., DrawMs = 0., GpuMs = 0., PoseMs = 0.;
+    int32 GpuSamples = 0;
+    double LastPoseMs = 0.;
     double LastFrame = 0.;
     double WarmupEnd = 0.;
     TArray<double> FrameSamples;

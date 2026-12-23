@@ -1,8 +1,16 @@
-# BOXING DEV · Phase 0 audit
+# BOXING DEV · Phase 1 movement and animation
 
-**Decision: CONDITIONAL.** The audit is the only active milestone. Phase 1 needs the owner's approval. The new eight-phase directive supersedes the older phase numbers in Git history. Preserve the input contract, keep original fighters and use the existing gym. No new paid dependencies or engine change.
+**Conditional pending live feedback.** The owner approved Phase 1 after the [audit](https://github.com/steezytoine-cyber/dev-boxing/commit/ee2e000245e4b7be470be08a74ee156c795bcbd4). The next gate is a hands-on movement test. Phase 2 remains closed. The new eight-phase directive supersedes the older phase numbers in Git history. Preserve the input contract, keep original fighters and use the existing gym. No new paid dependencies or engine change.
 
-## What is actually running
+## Movement checkpoint
+
+- The local figure experiment is parked in the named pre-phase-1 Git stash and backed up with its fitted mesh candidates in the ignored Saved/Phase0-Figure directory on this Mac. Keep it separate from movement work. The source on this branch uses the reviewed base meshes.
+- The pre-change local binary measured 29.9 FPS at 960 × 540 over 300 frames after warmup (median 33.3 ms, p95 33.4 ms). CPU limits were 100% when sampled. Focus was interrupted by a system prompt. This sample and the constrained Phase 0 sample have different operating conditions.
+- FBoxingFootwork separates travel response and world-space foot targets from rendering. Faster strides shorten swing time. New targets track changes in direction. The pelvis follows ankle placement and upper-body punches retain their toe pivots. Guard changes, turns, stance changes and step recovery remain procedural. No authored animation or motion-capture assets were added.
+- Use [the movement drill](README.md#movement-gym) for the physical acceptance test. Check quick taps, diagonals, abrupt reversals, circling, moving jabs, stance changes and whether the support foot stays put. Report the direction, stance and partner setting when a step feels off. Simulated first lift is measured from movement intent and excludes physical device and display latency.
+- The development branch is codex/phase-01-movement. Its verified movement checkpoint records test and rendering metrics in the commit body. The test checks both stances, eight directions plus two arcs, a heading wrap and release. A separate pawn test checks the rendered skeleton's support toe and the existing contact/guard suite. Human perception and timings on other hardware remain unverified.
+
+## Phase 0 findings at audit time
 
 Main at `73b02dd9abf93a429a68abb4b0cea642166fb209` is the last verified portrait checkpoint. The older Enhanced Input checkpoint is `7ebaff1`. The working copy also contains pre-audit, uncommitted edits in BoxerRig.cpp and BoxerSurface.cpp (pose, shoulder spacing, light, torso scaling and a conditional red material). They remain outside the audit commit. Local fitted mesh experiments are outside Content. The current red file is BXR3, so the pending BXR4 red material path is inactive. Review code and both corresponding meshes together before promoting this experiment.
 
@@ -69,6 +77,4 @@ For the next approved live check, press D-pad Up for a fixed partner. Step diago
 
 ## Checkpoint policy
 
-Use Git history to identify this report's commit on `codex/phase-00-audit`. The audit commits only this document. The source experiment stays unstaged. The existing `Scripts/checkpoint-mac` requires main, explicit paths and a clean unrelated working tree. It cleans by default and pushes automatically. Its portrait option verifies static shots only. Neither path is suitable for a development branch audit. Before the next implementation milestone, adapt the branch and path checks for the approved development branch and this record. Keep the tested tree check and Git LFS pointer verification. Use a normal push and compare the remote SHA with local HEAD. Never force-push. Editor autosave is local recovery only.
-
-**Approval requested:** start Phase 1 with a foreground performance comparison and movement diagnostics in this gym. Keep the existing controls. Decide whether to retain the pending rig experiment after a matched comparison. No Phase 1 work has begun.
+Scripts/checkpoint-mac --movement verifies the locked input file and explicit staged tree, builds incrementally, runs Unreal automation and requires timed window evidence. It pushes only the current movement branch and checks the remote SHA. Use Git LFS for Unreal binaries. Editor autosave is local recovery only. Never force-push. Keep the historical Phase 0 evidence above separate from later measurements.
