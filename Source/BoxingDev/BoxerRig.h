@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "BoxingPunch.h"
+#include "BoxingCombat.h"
 #include "BoxerSkeleton.h"
 #include "BoxingFootwork.h"
 #include "Components/SceneComponent.h"
@@ -20,6 +20,8 @@ class UBoxerRig : public USceneComponent
 public:
     void Build();
     void SetRedCorner();
+    FBoxingBuild Dimensions() const { return FBoxingBuild::ForCorner(bRedCorner); }
+    float Plant() const { return Gait.MovingFoot == INDEX_NONE ? 1.f : 1.f - Gait.Lift; }
     void SwapFeet();
     bool IsSouthpaw() const { return bSouthpaw; }
     bool ChangingStance() const { return SwitchTime < SwitchDuration; }

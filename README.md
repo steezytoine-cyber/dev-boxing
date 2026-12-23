@@ -21,6 +21,31 @@ The separate `./play-boxing` shortcut launches the last packaged copy under
 `Saved/Packaged`. It can be older than the tester. Run `./play-boxing --refresh`
 to rebuild, package and launch that copy.
 
+### Phase 2 combat gym
+
+Run `./Scripts/movement-mac --combat` for the current build with live frame logging
+in Saved/Logs/Combat.log. Use Command-Q to exit. On Windows launch the built
+editor with the project and `-game -BoxingPerf`. The ordinary gym now runs the
+combat drill. The original 30 input mappings and 45 ms uppercut window remain.
+
+1. Press D-pad Up or P for a fixed partner. Tap Square, then Triangle to try a
+   one-two. Back out and try a jab, straight and uppercut at the same distance.
+   A centered stationary blue jab has a nominal 117 cm limit between fighter
+   origins. Red has 3 cm more reach. Lean, angle and reaction change contact.
+2. Tap Triangle and immediately press R2 during startup to feint a straight
+   (J then F). Try a jab as the glove returns. A fresh guard press cancels
+   before commitment only. Holding R2 first still lets you punch from guard.
+   A buffered combination stays committed. A feint spends the punch cost.
+3. Catch the incoming jab by pressing R2 just before it meets the gloves.
+   A fully raised guard during the first 160 ms can parry. Counter after the
+   final punch. Hold L1 with R2 for low guard. Release R2 between exchanges
+   to regain guard endurance. A weak block costs balance and stamina.
+4. Slip with the right stick. Quickly reverse from one full vertical stick
+   direction to the other to roll. Your head can still be hit during a roll.
+5. Compare the same straight planted and mid-step. The top left shows stamina,
+   guard and balance. Clean or glancing impacts show a relative 0–100 force
+   score. A missed swing costs balance. Pause between combinations to refuel.
+
 ### Movement gym
 
 Run `./Scripts/movement-mac` after building the editor module. This starts a
@@ -128,6 +153,7 @@ retrying an interrupted push.
 
 For an intermediate art checkpoint, put `--portrait` before the title.
 This mode builds incrementally and requires all six static screenshots.
+On `codex/phase-02-combat`, use `--combat` for all three suites and a timed combat launch.
 On `codex/phase-01-movement`, use `--movement` before the title for an
 incremental build, input-file integrity check, both movement and sparring
 tests, and a timed launch in the movement gym.

@@ -1,6 +1,33 @@
-# BOXING DEV · Phase 1 movement and animation
+# BOXING DEV · Phase 2 combat and defense
 
-**Conditional pending live feedback.** The owner approved Phase 1 after the [audit](https://github.com/steezytoine-cyber/dev-boxing/commit/ee2e000245e4b7be470be08a74ee156c795bcbd4). The next gate is a hands-on movement test. Phase 2 remains closed. The new eight-phase directive supersedes the older phase numbers in Git history. Preserve the input contract, keep original fighters and use the existing gym. No new paid dependencies or engine change.
+**Conditional pending a live combat test.** Phase 1 was accepted for feel at
+[67c0c4e](https://github.com/steezytoine-cyber/dev-boxing/commit/67c0c4e3ed389954ab1b6cee6094e0c0c903f76b).
+The owner flagged pivot animation realism for later polish. Keep the travel
+response and button layout. Phase 3 needs explicit approval.
+
+- See the [combat drill](README.md#phase-2-combat-gym). Use the existing fighters
+  and scripted partner. No new art, paid tools, input actions or plugins.
+- BoxingCombat defines six relative-hand shot profiles, resource recovery and
+  a bounded impact calculation. The rig and endpoint share arm lengths.
+  Head and body sweeps still use simplified 19/23 cm combined contact radii.
+  Impact uses procedural extension for rotation and weight transfer. The
+  force score is for tuning and has no physical units.
+- Early R2 feints, rapid slip reversal, timed guard, guard fatigue and partial
+  catches use existing controls. The brief impact pause affects only the
+  receiving pose. Recovery clocks and the one-shot buffer continue.
+- The initial long sequence exposed delayed follow-ups at low stamina.
+  Fresh cadence tests now start each reference combo with restored resources.
+  The separate exhausted 2-3-6 test keeps the same button times and requires
+  exactly three impacts plus recovery. The opposite-hand buffer opens up to
+  70 ms earlier at exhaustion. Strike clocks still slow down.
+- Review the automated evidence in the combat commit body on
+  codex/phase-02-combat. Confirm jab reach, feint intent, guard timing,
+  exhausted recovery and transition quality by hand. Frame pacing on this
+  Intel Mac varies with CPU limits. Windows, Apple Silicon and physical
+  input latency remain unmeasured. No authored animation, long-term damage,
+  clinching, tactical AI, audio or graphical overhaul in this checkpoint.
+
+## Phase 1 movement and animation (historical)
 
 ## Movement checkpoint
 

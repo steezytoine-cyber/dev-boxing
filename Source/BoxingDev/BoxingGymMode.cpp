@@ -27,7 +27,11 @@ namespace
 {
 constexpr float FighterLimit = 264.f;
 constexpr float FighterSpacing = 76.f;
-constexpr float PartnerRange = 114.f;
+// Stationary origins at a centered jab. The actual sweep still decides contact.
+float PartnerRange(const UBoxerRig& Partner)
+{
+    return BoxingCombat::MotionFor(EBoxingPunch::Jab).Endpoint(false,Partner.Dimensions()).X + 9.f + 19.f;
+}
 constexpr float Windup = 0.48f;
 constexpr float FullReach = Windup + 0.16f;
 constexpr float CrossStart = FullReach + .12f;
@@ -39,50 +43,17 @@ constexpr float ReactionDuration = .285f;
 constexpr float FlashDuration = .18f;
 const FVector RestHead(9, 0, 55);
 const FVector LoadedGlove(23, -14, 47);
-const FVector ExtendedGlove(89, 0, 55);
-const FVector GuardPosition(31, -14, 38);
-struct FPunchMotion
-{
-    FVector Guard;
-    FVector Target;
-    float Peak;
-    float Duration;
-    float Mobility;
-};
-
 using EPunch = EBoxingPunch;
+using BoxingCombat::MotionFor;
+using BoxingCombat::GuardPosition;
+using BoxingCombat::RearGuard;
 constexpr float HandOverlap = .085f;
 constexpr float ChordWindow = .045f;
-const FVector RearGuard(23, 14, 41);
 
-const FPunchMotion& MotionFor(EPunch Punch)
-{
-    static const FPunchMotion Jab{GuardPosition, ExtendedGlove, .12f, .34f, .18f};
-    static const FPunchMotion Straight{RearGuard, FVector(92, 0, 55), .18f, .48f, .08f};
-    static const FPunchMotion LeadHook{GuardPosition, FVector(81, -4, 54), .19f, .46f, .13f};
-    static const FPunchMotion RearHook{RearGuard, FVector(82, 4, 54), .22f, .52f, .07f};
-    static const FPunchMotion LeadUpper{GuardPosition, FVector(76, -3, 55), .20f, .48f, .09f};
-    static const FPunchMotion RearUpper{RearGuard, FVector(77, 3, 55), .23f, .53f, .06f};
-    switch (Punch)
-    {
-    case EPunch::Straight: return Straight;
-    case EPunch::LeadHook: return LeadHook;
-    case EPunch::RearHook: return RearHook;
-    case EPunch::LeadUppercut: return LeadUpper;
-    case EPunch::RearUppercut: return RearUpper;
-    default: return Jab;
-    }
-}
-
-FVector PunchPath(EPunch Punch, bool bBody, float Alpha)
+FVector PunchPath(EPunch Punch, bool bBody, float Alpha, const FBoxingBuild& Build)
 {
     const FPunchMotion& Motion = MotionFor(Punch);
-    FVector Target = Motion.Target;
-    if (bBody)
-    {
-        // The knees lower the upper body by another ten centimetres.
-        Target.Z = 27;
-    }
+    const FVector Target = Motion.Endpoint(bBody,Build);
     const double Side = IsRearPunch(Punch) ? 1. : -1.;
     const double Height = Target.Z;
     FVector First, Second;
@@ -251,6 +222,9 @@ void ABoxingFighter::FadeContact(float DeltaSeconds)
     {
         return;
     }
+    const float Hold = FMath::Min(ImpactHold,DeltaSeconds);
+    ImpactHold -= Hold;
+    DeltaSeconds -= Hold;
     const float Before = ReactionDuration - ContactTime;
     ContactTime = FMath::Max(0.f, ContactTime - DeltaSeconds);
     const float Age = ReactionDuration - ContactTime;
@@ -410,11 +384,27 @@ void ABoxingFighter::EndPlay(const EEndPlayReason::Type Reason)
 
 void ABoxingFighter::SetBlocking(bool bHeld)
 {
+    if (bHeld && !bBlocking)
+    {
+        GuardAge = 0.f;
+        // An already held guard never cancels a shot. Preserve a queued combination.
+        if (!bMovementDrill && Pending != EPunch::None && PunchTime < 0.f) FlushPending();
+        if (!bMovementDrill && PunchTime >= 0.f && !bPunchConnected && !bFeint &&
+            Queued == EPunch::None && PunchTime <= MotionFor(CurrentPunch).CancelEnd)
+        {
+            bFeint = true;
+            bReturningFeint = false;
+            bLinkedStraight = false;
+            bCounterAttempt = false;
+            ShowResult(EDrillCue::Feint);
+        }
+    }
     bBlocking = bHeld;
 }
 
 void ABoxingFighter::AdvanceGuard(float Dt)
 {
+    GuardAge += Dt;
     GuardKick = FMath::Max(0.f, GuardKick - Dt / .14f);
     if (PunchTime >= 0.f || Rig->ChangingStance())
     {
@@ -422,7 +412,7 @@ void ABoxingFighter::AdvanceGuard(float Dt)
         return;
     }
     // Changing levels takes time, with a gap between the two protections.
-    const float Rate = 9.f;
+    const float Rate = 9.f - 1.5f*Condition.Fatigue();
     HighGuard = FMath::FInterpConstantTo(HighGuard, bBlocking && !bBodyHeld ? 1.f : 0.f, Dt, Rate);
     LowGuard = FMath::FInterpConstantTo(LowGuard, bBlocking && bBodyHeld ? 1.f : 0.f, Dt, Rate);
     const float Kick = 3.f * FMath::Sin(PI * GuardKick);
@@ -436,9 +426,30 @@ void ABoxingFighter::AdvanceGuard(float Dt)
     Cover(RearGlove, RearGuard, 1);
 }
 
-bool ABoxingFighter::CatchOnGuard(USceneComponent* Glove, const FVector& Goal, bool bBody)
+float ABoxingFighter::Deliver(ABoxingFighter& Receiver, const FVector& Sweep, float Dt,
+    float Quality, bool bBody, bool bCounter)
 {
-    if ((bBody ? LowGuard : HighGuard) < .8f || PunchTime >= 0.f || Rig->ChangingStance())
+    const FPunchMotion& Motion = MotionFor(CurrentPunch);
+    const FVector Axis = GetActorForwardVector();
+    const FVector Relative = FootVelocity - Receiver.FootVelocity;
+    const float Reach = ActiveGlove()->GetRelativeLocation().X / Motion.Endpoint(bBody,Rig->Dimensions()).X;
+    // Use the same extension curve as the rig's pelvis and chest drive.
+    const float Drive = 1.f - FMath::Square(1.f-Extension);
+    const float Transfer = FMath::Clamp(Drive + float(FVector::DotProduct(Axis, FootVelocity))/220.f,0.f,1.f);
+    const BoxingCombat::FImpact Sample{Quality,float(Sweep.Size()/Dt),Reach,Rig->Plant(),
+        FMath::Lerp(Extension,Drive,.42f),Transfer,float(FVector::DotProduct(Axis,Relative)),bCounter};
+    const float Power = Condition.Impact(Motion,Rig->Dimensions(),Sample);
+    Receiver.Condition.Receive(Power,bBody);
+    // Hold only the receiving pose. Both input and punch clocks keep running.
+    Receiver.ImpactHold = Power > .58f ? .015f : 0.f;
+    return Power;
+}
+
+bool ABoxingFighter::CatchOnGuard(USceneComponent* Glove, const FVector& Goal, bool bBody,
+    bool bCanCounter, float Dt)
+{
+    const float Cover = bBody ? LowGuard : HighGuard;
+    if (Cover < .45f || PunchTime >= 0.f || Rig->ChangingStance() || Condition.Guard < .08f)
     {
         return false;
     }
@@ -467,7 +478,20 @@ bool ABoxingFighter::CatchOnGuard(USceneComponent* Glove, const FVector& Goal, b
     }
     Glove->SetWorldLocation(Start + Line * Nearest);
     GuardKick = 1.f;
-    ShowResult(bBody ? EDrillCue::BlockedLow : EDrillCue::BlockedHigh);
+    const bool bFull = Cover >= .8f && Condition.Guard >= .26f;
+    const bool bParry = bFull && GuardAge <= .16f;
+    Condition.Guard = FMath::Max(0.f, Condition.Guard - (bParry ? .075f : bBody ? .22f : .165f));
+    Condition.GuardRest = .38f;
+    CounterRemaining = bParry && bCanCounter ? .46f : 0.f;
+    if (!bFull)
+    {
+        // Transmit force through an incomplete shell without awarding a clean head hit.
+        const float Shock = FMath::Clamp(float((End-Start).Size()/Dt)/520.f,.2f,1.f);
+        Condition.Balance = FMath::Max(0.f,Condition.Balance-.10f*Shock);
+        Condition.Spend(.045f*Shock);
+    }
+    ShowResult(bParry ? EDrillCue::Parried : !bFull ? EDrillCue::Partial :
+        bBody ? EDrillCue::BlockedLow : EDrillCue::BlockedHigh);
     return true;
 }
 
@@ -552,7 +576,7 @@ void ABoxingFighter::FlushPending()
 
 void ABoxingFighter::RequestPunch(EPunch Punch, bool bBody)
 {
-    if (Rig->ChangingStance())
+    if (Rig->ChangingStance() || bFeint)
     {
         if (Queued == EPunch::None)
         {
@@ -568,8 +592,11 @@ void ABoxingFighter::RequestPunch(EPunch Punch, bool bBody)
     }
     // Buffer one opposite-hand follow-up. The one-two can be entered immediately.
     const bool bOneTwo = CurrentPunch == EPunch::Jab && Punch == EPunch::Straight;
+    // Exhaustion stretches the previous recovery and the next windup. Accept the
+    // same hand rhythm slightly earlier without speeding up either glove.
+    const float BufferStart = MotionFor(CurrentPunch).Peak + .05f - .07f*Condition.Fatigue();
     if (Queued == EPunch::None && IsRearPunch(CurrentPunch) != IsRearPunch(Punch) &&
-        (bOneTwo || PunchTime >= MotionFor(CurrentPunch).Peak + .05f))
+        (bOneTwo || PunchTime >= BufferStart))
     {
         Queued = Punch;
         bQueuedBody = bBody;
@@ -578,6 +605,7 @@ void ABoxingFighter::RequestPunch(EPunch Punch, bool bBody)
 
 void ABoxingFighter::BeginPunch(EPunch Punch, bool bBody)
 {
+    if (!bMovementDrill) Condition.Spend(MotionFor(Punch).Cost);
     bPunchFromGuard = HighGuard + LowGuard > 0.f;
     if (bPunchFromGuard)
     {
@@ -594,7 +622,7 @@ void ABoxingFighter::BeginPunch(EPunch Punch, bool bBody)
     bPunchConnected = false;
     bLinkedStraight = Punch == EPunch::Straight && LinkRemaining > 0.f;
     LinkRemaining = 0.f;
-    bCounterAttempt = CounterRemaining > 0.f;
+    bCounterAttempt = CounterRemaining > 0.f || (Opponent && Opponent->Condition.Exposed > 0.f && Opponent->Condition.Balance < .55f);
     CounterRemaining = 0.f;
 }
 
@@ -699,6 +727,8 @@ void ABoxingFighter::AdvanceDrill(float DeltaSeconds, FVector2D Step, FVector2D 
                 FlushPending();
             }
         }
+        Condition.Tick(Dt, PunchTime >= 0.f, bBlocking, FootVelocity.Size2D(), Lean.Size());
+        Opponent->Condition.Tick(Dt, PartnerTime >= 0.f, false, Opponent->FootVelocity.Size2D(), 0.f);
         FadeContact(Dt);
         Opponent->FadeContact(Dt);
         CounterRemaining = FMath::Max(0.f, CounterRemaining - Dt);
@@ -748,7 +778,7 @@ void ABoxingFighter::MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D T
     // Carry momentum into the punch, plant at extension and regain steering on recovery.
     const float Mobility = PunchTime < 0.f ? 1.f :
         FMath::Lerp(Motion.Mobility, 1.f, FMath::SmoothStep(Motion.Peak, Motion.Duration, PunchTime));
-    FootVelocity = FBoxingFootwork::TravelVelocity(FootVelocity, Direction, GetActorForwardVector(), Mobility, DeltaSeconds);
+    FootVelocity = FBoxingFootwork::TravelVelocity(FootVelocity, Direction, GetActorForwardVector(), Mobility * (1.f-.12f*Condition.Fatigue()), DeltaSeconds);
     FVector Position = Start + FootVelocity * DeltaSeconds;
     const FVector Away = Position - Opponent->GetActorLocation();
     if (Away.SizeSquared2D() < FMath::Square(FighterSpacing))
@@ -772,12 +802,22 @@ void ABoxingFighter::MoveAndLean(float DeltaSeconds, FVector2D Step, FVector2D T
             Opponent->GetActorRotation(), (-Facing).Rotation(), DeltaSeconds, 360.f));
     }
 
+    // Reverse a full lateral slip to weave under a straight. The head remains a live target.
+    RollLock = FMath::Max(0.f, RollLock - DeltaSeconds);
+    RollTime = FMath::Max(0.f, RollTime - DeltaSeconds);
+    if (!bMovementDrill && !Rig->ChangingStance() && PunchTime < 0.f && RollLock <= 0.f &&
+        Lean.Y * TargetLean.Y < -.52 && Condition.Stamina > .09f)
+    {
+        RollTime = .24f;
+        RollLock = .44f;
+        Condition.Spend(.065f);
+    }
     Lean = FMath::Vector2DInterpTo(Lean, TargetLean, DeltaSeconds, 13.f);
     const FVector LeanOffset = GetActorRotation().UnrotateVector(FVector(Lean.X, -Lean.Y, 0));
     const float Load = IsUppercutPunch(CurrentPunch) && PunchTime >= 0.f && PunchTime < Motion.Peak
         ? 8.f * FMath::Sin(PI * PunchTime / Motion.Peak) : 0.f;
     const float Settle = CarryDip * (1.f - FMath::SmoothStep(0.f, HandOverlap, PunchTime));
-    const float Dip = Load + Settle + (bBodyPunch ? 10.f * Extension : 0.f);
+    const float Dip = Load + Settle + 19.f * FMath::Square(FMath::Sin(PI * RollTime / .24f)) + (bBodyPunch ? 10.f * Extension : 0.f);
     UpperBody->SetRelativeLocation(FVector(0, 0, 100 - Dip) + LeanOffset * 18.f);
     UpperBody->SetRelativeRotation(FRotator(-LeanOffset.X * 17.f, 0, LeanOffset.Y * 17.f));
 }
@@ -838,7 +878,7 @@ void ABoxingFighter::MovePartner(float Dt)
 
 void ABoxingFighter::AdvancePartner(float DeltaSeconds)
 {
-    if (PartnerTime < 0.f && GetDistanceTo(Opponent) > PartnerRange)
+    if (PartnerTime < 0.f && GetDistanceTo(Opponent) > PartnerRange(*Opponent->Rig))
     {
         PartnerTime = -1.5f;
         return;
@@ -867,6 +907,8 @@ void ABoxingFighter::AdvancePartner(float DeltaSeconds)
     const float Start = bSecondShot ? CrossStart : Windup;
     const float Peak = Start + (bRear ? CrossDuration : .16f);
     const float End = Peak + Recovery;
+    if (Previous < Start && PartnerTime >= Start)
+        Opponent->Condition.Spend(MotionFor(Punch).Cost);
     const float Load = FMath::SmoothStep(0.f, Windup, PartnerTime);
     const float Recover = FMath::SmoothStep(Peak, End, PartnerTime);
     const float Travel = FMath::SmoothStep(Start, Peak, PartnerTime);
@@ -888,15 +930,20 @@ void ABoxingFighter::AdvancePartner(float DeltaSeconds)
     }
     if (Previous < Peak)
     {
-        const FVector Goal = FMath::Lerp(Loaded, bBody ? FVector(92,0,27) :
-            bRear ? FVector(92,0,55) : ExtendedGlove, Travel);
+        const FPunchMotion& Profile = MotionFor(Punch);
+        const FVector Goal = FMath::Lerp(Loaded,Profile.Endpoint(bBody,Opponent->Rig->Dimensions()),Travel);
+        const FVector Sweep = Goal - Glove->GetRelativeLocation();
         const FVector Target = bBody ? UpperBody->GetComponentTransform().TransformPosition(FVector(5,0,17))
                                      : Head->GetComponentLocation();
         float Quality = 0.f;
-        if (!bPartnerConnected && CatchOnGuard(Glove, Goal, bBody))
+        const float Active = Start + (Peak-Start)*Profile.ActiveStart/Profile.Peak;
+        if (!bPartnerConnected && PartnerTime < Active)
+        {
+            Glove->SetRelativeLocation(Goal);
+        }
+        else if (!bPartnerConnected && CatchOnGuard(Glove, Goal, bBody, !bCombo || bSecondShot, DeltaSeconds))
         {
             bPartnerConnected = true;
-            CounterRemaining = 0.f;
         }
         else if (!bPartnerConnected && ExtendToTarget(Glove, Goal, Target, bBody ? 23. : 19., Quality))
         {
@@ -904,12 +951,14 @@ void ABoxingFighter::AdvancePartner(float DeltaSeconds)
             CounterRemaining = 0.f;
             LinkRemaining = 0.f;
             bLinkedStraight = false;
-            ShowContact(Red, Punch, bBody, Opponent->Rig->IsSouthpaw(), Quality);
+            const float Power = Opponent->Deliver(*this,Sweep,DeltaSeconds,Quality,bBody,Condition.Exposed>0.f);
+            ShowContact(Red, Punch, bBody, Opponent->Rig->IsSouthpaw(), Power);
             ShowResult(bBody ? EDrillCue::TookBody : bRear ? EDrillCue::TookStraight : EDrillCue::TookJab);
         }
         Opponent->ReachPosition = Glove->GetRelativeLocation();
         if (PartnerTime >= Peak && !bPartnerConnected && (!bCombo || bSecondShot))
         {
+            Opponent->Condition.Miss(Profile);
             CounterRemaining = CounterWindow;
         }
     }
@@ -940,16 +989,40 @@ void ABoxingFighter::AdvancePlayerPunch(float DeltaSeconds)
     }
     const FPunchMotion& Motion = MotionFor(CurrentPunch);
     USceneComponent* Glove = ActiveGlove();
+    if (bFeint)
+    {
+        // Give even a very short tap a visible shoulder tell, then rewind the same arc.
+        const float Tell = Motion.Peak * .34f;
+        if (!bReturningFeint && PunchTime < Tell) PunchTime = FMath::Min(Tell,PunchTime+DeltaSeconds);
+        else { bReturningFeint = true; PunchTime = FMath::Max(0.f,PunchTime-DeltaSeconds*.82f); }
+        Extension = FMath::SmoothStep(0.f,Motion.Peak,PunchTime);
+        FVector Point = Rig->InStance(PunchPath(CurrentPunch,bBodyPunch,Extension,Rig->Dimensions()));
+        if (bPunchFromGuard)
+            Point += ((IsRearPunch(CurrentPunch) ? RaisedRear : RaisedLead)-Rig->InStance(Motion.Guard))*(1.f-Extension);
+        Glove->SetRelativeLocation(Point);
+        if (PunchTime <= 0.f)
+        {
+            if (bPunchFromGuard)
+            {
+                HighGuard = RaisedLead.Z > 38. ? 1.f : 0.f;
+                LowGuard = 1.f-HighGuard;
+            }
+            bFeint = false;
+            PunchTime = -1.f;
+            if (Queued != EPunch::None) BeginPunch(Queued,bQueuedBody);
+        }
+        return;
+    }
     const float PreviousTime = PunchTime;
     // Snap the jab back to guard faster when the other hand is ready to go.
     const bool bChain = Queued != EPunch::None;
     const float ChainRate = CurrentPunch == EPunch::Jab ? 1.65f : 1.25f;
     const float ReturnRate = bChain && PreviousTime >= Motion.Peak ? ChainRate : 1.f;
-    PunchTime += DeltaSeconds * ReturnRate;
+    PunchTime += DeltaSeconds * ReturnRate * (1.f - Condition.Fatigue() * (PreviousTime < Motion.Peak ? .10f : .19f));
     if (PreviousTime < Motion.Peak)
     {
         Extension = FMath::SmoothStep(0.f, Motion.Peak, PunchTime);
-        FVector Goal = Rig->InStance(PunchPath(CurrentPunch, bBodyPunch, Extension));
+        FVector Goal = Rig->InStance(PunchPath(CurrentPunch, bBodyPunch, Extension, Rig->Dimensions()));
         if (bPunchFromGuard)
         {
             const FVector From = IsRearPunch(CurrentPunch) ? RaisedRear : RaisedLead;
@@ -959,14 +1032,21 @@ void ABoxingFighter::AdvancePlayerPunch(float DeltaSeconds)
             ? Opponent->UpperBody->GetComponentTransform().TransformPosition(FVector(5, 0, 17))
             : Opponent->Head->GetComponentLocation();
         float Quality = 0.f;
-        if (!bPunchConnected && ExtendToTarget(Glove, Goal, Target, bBodyPunch ? 23. : 19., Quality))
+        const FVector Sweep = Goal - Glove->GetRelativeLocation();
+        if (!bPunchConnected && !Motion.Active(PreviousTime,PunchTime))
+        {
+            Glove->SetRelativeLocation(Goal);
+        }
+        else if (!bPunchConnected && ExtendToTarget(Glove, Goal, Target, bBodyPunch ? 23. : 19., Quality))
         {
             bPunchConnected = true;
             LastHit = CurrentPunch;
             bLastSouthpaw = Rig->IsSouthpaw();
             bLastBody = bBodyPunch;
             ContactNormal = (Glove->GetComponentLocation() - Target).GetSafeNormal();
-            Opponent->ShowContact(bCounterAttempt ? Mint : Gold, CurrentPunch, bBodyPunch, bLastSouthpaw, Quality);
+            LastPower = Deliver(*Opponent,Sweep,DeltaSeconds,Quality,bBodyPunch,bCounterAttempt);
+            bGlancing = Quality < .55f;
+            Opponent->ShowContact(bCounterAttempt ? Mint : Gold, CurrentPunch, bBodyPunch, bLastSouthpaw, LastPower);
             EDrillCue Result = EDrillCue::Landed;
             if (CurrentPunch == EPunch::Jab)
             {
@@ -992,6 +1072,7 @@ void ABoxingFighter::AdvancePlayerPunch(float DeltaSeconds)
         ReachPosition = Glove->GetRelativeLocation();
         if (PunchTime >= Motion.Peak && !bPunchConnected)
         {
+            if (!bMovementDrill) Condition.Miss(Motion);
             ShowResult(EDrillCue::Missed);
         }
     }
@@ -1070,6 +1151,7 @@ EDrillCue ABoxingFighter::GetDrillCue() const
             return EDrillCue::Slip;
         }
     }
+    if (ResultTime > .45f && LastResult == EDrillCue::Parried) return LastResult;
     if (CounterRemaining > 0.f)
     {
         return EDrillCue::CounterNow;
@@ -1078,7 +1160,7 @@ EDrillCue ABoxingFighter::GetDrillCue() const
     {
         return LastResult;
     }
-    return !bMovementDrill && !bMobilePartner && GetDistanceTo(Opponent) > PartnerRange ? EDrillCue::StepCloser : EDrillCue::None;
+    return !bMovementDrill && !bMobilePartner && GetDistanceTo(Opponent) > PartnerRange(*Opponent->Rig) ? EDrillCue::StepCloser : EDrillCue::None;
 }
 
 FString ABoxingFighter::GetContactLabel() const
@@ -1135,10 +1217,37 @@ void ABoxingDrillHUD::DrawHUD()
              TextWidth + 22 * Unit, TextHeight + 12 * Unit);
     DrawRect(Red, Right - 3 * Unit, Bottom - 6 * Unit, 3 * Unit, TextHeight + 12 * Unit);
     DrawText(PartnerLabel, FLinearColor::White, Right - TextWidth - 12 * Unit, Bottom, SmallFont, Unit);
+    if (!Fighter->IsMovementDrill())
+    {
+        const auto& State = Fighter->Condition;
+        const float X0 = 20*Unit, Y0 = 17*Unit;
+        DrawRect(FLinearColor(.006f,.012f,.022f,.87f), X0,Y0,232*Unit,83*Unit);
+        auto Meter = [&](int32 Row, const TCHAR* Name, float Value, FLinearColor Tint)
+        {
+            const float Y0Row = Y0+(10+22*Row)*Unit;
+            DrawText(Name,FLinearColor::White,X0+12*Unit,Y0Row,SmallFont,Unit);
+            DrawRect(FLinearColor(.10f,.12f,.14f),X0+92*Unit,Y0Row+5*Unit,126*Unit,6*Unit);
+            DrawRect(Value < .26f ? Red : Tint,X0+92*Unit,Y0Row+5*Unit,126*Unit*Value,6*Unit);
+        };
+        Meter(0,TEXT("STAMINA"),State.Stamina,Mint);
+        Meter(1,TEXT("GUARD"),State.Guard,FLinearColor(.2f,.55f,1.f));
+        Meter(2,TEXT("BALANCE"),State.Balance,Gold);
+        if (Fighter->ResultTime > 0.f && Fighter->LastHit != EBoxingPunch::None &&
+            Fighter->LastResult >= EDrillCue::Landed && Fighter->LastResult < EDrillCue::Missed)
+        {
+            const FString Impact = FString::Printf(TEXT("%s  /  %d"), Fighter->bGlancing ?
+                TEXT("GLANCING") : TEXT("CLEAN"), FMath::RoundToInt(Fighter->LastPower*100));
+            DrawRect(FLinearColor(.006f,.012f,.022f,.87f), X0,Y0+87*Unit,152*Unit,27*Unit);
+            DrawText(Impact, Gold,X0+12*Unit,Y0+92*Unit,SmallFont,Unit);
+        }
+    }
     FString Label;
     FLinearColor Color = FLinearColor::White;
     switch (Fighter->GetDrillCue())
     {
+    case EDrillCue::Feint: Label = TEXT("FEINT"); break;
+    case EDrillCue::Partial: Label = TEXT("PARTIAL GUARD"); Color = Gold; break;
+    case EDrillCue::Parried: Label = TEXT("PARRIED"); Color = Mint; break;
     case EDrillCue::StepCloser:
         Label = TEXT("STEP CLOSER");
         break;

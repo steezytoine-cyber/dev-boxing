@@ -2,6 +2,13 @@
 # Launch the built editor module directly. This does not cook or install anything.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mode=(-BoxingPerf -BoxingMovement)
+log=Movement
+case "${1:-}" in
+    --combat) mode=(-BoxingPerf); log=Combat ;;
+    "") ;;
+    *) echo "Usage: $0 [--combat]" >&2; exit 2 ;;
+esac
 engine="${BOXING_UNREAL_DIR:-/Users/Shared/Epic Games/UE_5.5}"
 editor="$engine/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 if [[ ! -x "$editor" || ! -f Binaries/Mac/UnrealEditor-BoxingDev.dylib ]]; then
@@ -14,5 +21,5 @@ if pgrep -x UnrealEditor >/dev/null; then
 fi
 mkdir -p Saved/Logs
 exec "$editor" "$PWD/BoxingDev.uproject" -game -windowed -ResX=960 -ResY=540 \
-    -nosplash -NoSound -NoLiveCoding -NoSteam -NoAnalytics -NoP4 -BoxingMovement -BoxingPerf \
-    -abslog="$PWD/Saved/Logs/Movement.log"
+    -nosplash -NoSound -NoLiveCoding -NoSteam -NoAnalytics -NoP4 "${mode[@]}" \
+    -abslog="$PWD/Saved/Logs/$log.log"

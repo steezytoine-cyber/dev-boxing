@@ -267,6 +267,9 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
             const TCHAR* Hand = bSouthpaw ? TEXT("LEFT") : TEXT("RIGHT");
             TestTrue(TEXT("Rear uppercut names the physical hand"), Boxer->GetContactLabel().Contains(Hand));
 
+            // Measure fresh timing independently of the preceding 16-shot matrix.
+            // RangeAndDefense covers the same rhythm with depleted stamina.
+            Boxer->Condition = BoxingCombat::FCondition{};
             // 2-3-6 at mixed heights. Each new shoulder starts before the other
             // glove has come home, without dropping the queued target or hand.
             Boxer->RequestPunch(EPunch::Straight, false);
@@ -294,6 +297,7 @@ bool FBoxingSparringTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Orthodox stance recovers both original foot plants"),
             Boxer->Rig->Gait.Feet[0].Equals(LeftBoot, .01) && Boxer->Rig->Gait.Feet[1].Equals(RightBoot, .01));
 
+        Boxer->Condition = BoxingCombat::FCondition{};
         // Opposite hands can be pressed within the chord window to queue a mixed-height one-two.
         Boxer->PunchButton(EPunch::Jab, true);
         Advance(.02f, Neutral);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "BoxingPunch.h"
+#include "BoxingCombat.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
@@ -12,7 +12,7 @@ class UBoxerRig;
 
 enum class EDrillCue : uint8
 {
-    None, StepCloser, Slip, OneTwoIncoming, StraightIncoming, BodyIncoming, BlockedHigh,
+    None, Feint, Parried, Partial, StepCloser, Slip, OneTwoIncoming, StraightIncoming, BodyIncoming, BlockedHigh,
     BlockedLow, TookStraight, TookBody, CounterNow, TookJab, Landed, StraightLanded, HookLanded, UppercutLanded, OneTwo, CounterLanded, Missed
 };
 
@@ -38,6 +38,19 @@ protected:
 
 private:
     friend class FBoxingSparringTest;
+    friend class FBoxingCombatTest;
+    friend class ABoxingDrillHUD;
+    BoxingCombat::FCondition Condition;
+    bool bFeint = false;
+    bool bReturningFeint = false;
+    float GuardAge = 1.f;
+    float RollTime = 0.f;
+    float RollLock = 0.f;
+    float LastPower = 0.f;
+    float ImpactHold = 0.f;
+    bool bGlancing = false;
+    float Deliver(ABoxingFighter& Receiver, const FVector& Sweep, float Dt, float Quality,
+        bool bBody, bool bCounter);
 
     UPROPERTY(Transient)
     TObjectPtr<class UInputMappingContext> FightControls;
@@ -48,7 +61,7 @@ private:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void SetBlocking(bool bHeld);
     void AdvanceGuard(float Dt);
-    bool CatchOnGuard(USceneComponent* Glove, const FVector& Goal, bool bBody);
+    bool CatchOnGuard(USceneComponent* Glove, const FVector& Goal, bool bBody, bool bCanCounter, float Dt);
     void RecordFrame();
     void SwitchStance();
     void BlendGuard();

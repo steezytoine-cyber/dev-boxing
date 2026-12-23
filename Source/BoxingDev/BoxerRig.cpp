@@ -523,13 +523,13 @@ void UBoxerRig::Pose(const FTransform& Body, const FVector& Head, const FVector&
             (1. - FMath::SmoothStep(26., 48., TargetHand.X));
         Bones.Attach(B::ClavicleL + Limb, FTransform(FRotator(0, -Sign * (10 * Drive + 4 * Cover), 0),
             FVector(1.5 * Drive, Sign * 4, 2.7 * Drive + 2.5 * Cover)));
-        const FVector Arm = Bones.Pose[B::ClavicleL + Limb].TransformPosition(FVector(0, Sign * (bRedCorner ? 17 : 14), 0));
+        const FVector Arm = Bones.Pose[B::ClavicleL + Limb].TransformPosition(FVector(0, Sign * Dimensions().Shoulder, 0));
         const FVector& Glove = bRearSide ? RearHand : LeadHand;
         const bool bPunchingArm = bRearSide == bRear;
         const float Flare = bPunchingArm && IsHookPunch(Punch) ? Push : 0.f;
         const float Tuck = bPunchingArm ? Upper : 0.f;
         const FVector Pole(-.16f - .45f * Tuck, Sign * (.32f + Flare - .19f * Tuck), -1 + .94f * Flare);
-        const FVector Elbow = Joint(Arm, Glove, Pole, 31, 36);
+        const FVector Elbow = Joint(Arm, Glove, Pole, Dimensions().UpperArm, Dimensions().ForearmToGlove);
         Bones.Set(B::UpperArmL + Limb, Segment(Arm, Elbow));
         Bones.Set(B::LowerArmL + Limb, Segment(Elbow, Glove));
         Fit(LeadForearm + Offset, B::LowerArmL + Limb, (Glove - Elbow).Size(), 36);
